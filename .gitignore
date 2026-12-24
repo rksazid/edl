@@ -1,0 +1,6 @@
+/bdl
+/dist/
+*.dump
+*.part
+*.part.json
+.DS_Store

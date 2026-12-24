@@ -1,0 +1,31 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache: false
+      - run: test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      - run: go test -race -timeout 120s ./...
+      - name: installer
+        run: |
+          ./build.sh v0.0.0-ci
+          BDL_BASE_URL="file://$PWD/dist" sh install.sh
+          "$HOME/.local/bin/bdl" --version | grep v0.0.0-ci
+          echo damaged | tee -a dist/bdl-* > /dev/null
+          ! BDL_BASE_URL="file://$PWD/dist" BDL_INSTALL_DIR="$RUNNER_TEMP/bad" sh install.sh
+          test ! -e "$RUNNER_TEMP/bad/bdl"
