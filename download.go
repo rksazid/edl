@@ -199,8 +199,7 @@ func (j job) check(f *os.File, remote remoteFile) error {
 		return errors.New("the downloaded file has the wrong size")
 	}
 	// S3 uses the MD5 as ETag for files uploaded in one go, unless KMS is on.
-	onS3 := strings.HasSuffix(j.link.host(), ".amazonaws.com")
-	if onS3 && plainMD5.MatchString(remote.ETag) && (remote.encryption == "" || remote.encryption == "AES256") {
+	if j.link.onS3() && plainMD5.MatchString(remote.ETag) && (remote.encryption == "" || remote.encryption == "AES256") {
 		sum := md5.New()
 		if _, err := io.Copy(sum, io.NewSectionReader(f, 0, remote.Size)); err != nil {
 			return err

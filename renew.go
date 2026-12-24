@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/url"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -147,14 +146,10 @@ func (s *linkSource) key() string {
 	return s.link.key
 }
 
-func (s *linkSource) host() string {
+func (s *linkSource) onS3() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	u, err := url.Parse(s.link.raw)
-	if err != nil {
-		return ""
-	}
-	return u.Hostname()
+	return s.link.onS3
 }
 
 func (s *linkSource) accepted(gen int) {
