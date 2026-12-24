@@ -88,12 +88,16 @@ func linkExpiry(q url.Values) time.Time {
 	return time.Time{}
 }
 
+// progressName matches the files that hold unfinished downloads, in any case
+// because most Macs ignore it in file names.
+var progressName = regexp.MustCompile(`(?i)\.part($|\.json)`)
+
 // localName picks a name for the file: what the server calls it, or else the
 // name in the link, or in the address the link leads to.
 func (l fileLink) localName(disposition string, final *url.URL) string {
 	// A name from the server must not pass for the saved progress of another file.
 	usable := func(name string) bool {
-		return safeName(name) && !strings.HasSuffix(name, ".part") && !strings.Contains(name, ".part.json")
+		return safeName(name) && !progressName.MatchString(name)
 	}
 	if _, params, err := mime.ParseMediaType(disposition); err == nil && usable(params["filename"]) {
 		return params["filename"]

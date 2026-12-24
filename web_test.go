@@ -379,6 +379,10 @@ func TestFileNames(t *testing.T) {
 		{"/files/a.zip", `attachment; filename="..\\..\\evil.zip"`, "a.zip"},
 		{"/files/a.zip", `attachment; filename=".."`, "a.zip"},
 		{"/files/a.zip", `attachment; filename="b.zip.part.json"`, "a.zip"}, // would pass for saved progress
+		{"/files/a.zip", `attachment; filename="b.zip.PART"`, "a.zip"},      // the same file on most Macs
+		{"/files/a.zip", `attachment; filename="b.zip.Part.Json"`, "a.zip"},
+		{"/files/a.zip", `attachment; filename*=UTF-8''b.zip.part.j%C5%BFon`, "a.zip"}, // an old form of s
+		{"/files/a.zip", `attachment; filename="b.partial"`, "b.partial"},
 		{"/files/a.zip", "attachment; filename*=UTF-8''x%1B%5B2J.zip", "a.zip"},
 	} {
 		t.Run(tt.want+" "+tt.disposition, func(t *testing.T) {
