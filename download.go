@@ -71,7 +71,7 @@ func (j *job) run(ctx context.Context) error {
 	}
 	defer part.Close()
 	if err := syscall.Flock(int(part.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		return errors.New("another bdl is already downloading this file")
+		return errors.New("another edl is already downloading this file")
 	}
 
 	e.pieces = j.loadPieces(remote, part)
@@ -250,7 +250,7 @@ func (j *job) check(f *os.File, remote remoteFile) error {
 	// S3 uses the MD5 as ETag for files uploaded in one go, unless KMS is on.
 	if link.onS3 && plainMD5.MatchString(remote.ETag) && (remote.encryption == "" || remote.encryption == "AES256") {
 		if err := matches(f, md5.New(), strings.Trim(remote.ETag, `"`)); err != nil {
-			return fmt.Errorf("the downloaded file is damaged: %w, please run bdl again", err)
+			return fmt.Errorf("the downloaded file is damaged: %w, please run edl again", err)
 		}
 	}
 	if !strings.HasSuffix(j.dest, ".dump") {
@@ -356,7 +356,7 @@ func (e *engine) fetchWhole(ctx context.Context, out *os.File) (gen int, err err
 		switch {
 		case readErr == io.EOF && e.remote.Size < 0:
 			if resp.ContentLength < 0 && len(resp.TransferEncoding) == 0 {
-				e.say("Warning: the server did not say where the file ends, so bdl cannot tell if it is complete.")
+				e.say("Warning: the server did not say where the file ends, so edl cannot tell if it is complete.")
 			}
 			e.remote.Size = pos
 			return gen, nil

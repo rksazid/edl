@@ -1,3 +1,3 @@
-module github.com/rksazid/bdl
+module github.com/rksazid/easy-downloader
 
 go 1.24

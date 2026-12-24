@@ -1,4 +1,4 @@
-# Design
+# Design of easy-downloader (`edl`)
 
 **Why:** one connection is slow when the server is far away or limits each
 connection, and a long download rarely survives a bad network. Signed links make
@@ -36,13 +36,13 @@ need a login, creating or restoring backups.
 - A connection that is turned away (not just timed out) while others are open
   means the server allows no more than those. The limit drops to that number,
   and doubles again every 30 seconds.
-- When no connection is open, the server or network is down. `bdl` waits longer
+- When no connection is open, the server or network is down. `edl` waits longer
   each time, at least as long as `Retry-After` says (5 minutes at most), and
   stops after 10 failures in a row. When data arrives, all connections return.
 
 **Links**
 - Redirects are followed once and remembered. When the address behind them stops
-  working, `bdl` goes back to the link itself.
+  working, `edl` goes back to the link itself.
 - A new link just for speed is requested only when more than 90 seconds are
   left. A link that is needed to finish is always requested.
 - A new link must be for the same path on S3, and for the same path or file name

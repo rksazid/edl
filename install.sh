@@ -1,18 +1,18 @@
 #!/bin/sh
-# Installs or updates bdl on macOS and Linux:
-#   curl -fsSL https://raw.githubusercontent.com/rksazid/bdl/main/install.sh | sh
+# Installs or updates edl on macOS and Linux:
+#   curl -fsSL https://raw.githubusercontent.com/rksazid/easy-downloader/main/install.sh | sh
 #
 # Settings (environment variables):
-#   BDL_INSTALL_DIR  where to put bdl   (default: ~/.local/bin)
-#   BDL_VERSION      a tag like v0.1.0  (default: the latest release)
+#   EDL_INSTALL_DIR  where to put edl   (default: ~/.local/bin)
+#   EDL_VERSION      a tag like v0.2.0  (default: the latest release)
 set -eu
 
-fail() { echo "bdl install: $*" >&2; exit 1; }
+fail() { echo "edl install: $*" >&2; exit 1; }
 
 # Everything is in a function, so a half-downloaded script does nothing.
 main() {
-  repo="https://github.com/rksazid/bdl"
-  dir="${BDL_INSTALL_DIR:-$HOME/.local/bin}"
+  repo="https://github.com/rksazid/easy-downloader"
+  dir="${EDL_INSTALL_DIR:-$HOME/.local/bin}"
 
   case "$(uname -s)" in
     Darwin) os=darwin ;;
@@ -28,14 +28,14 @@ main() {
   if [ "$os" = darwin ] && [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || echo 0)" = 1 ]; then
     arch=arm64
   fi
-  file="bdl-$os-$arch"
+  file="edl-$os-$arch"
 
-  if [ -n "${BDL_VERSION:-}" ]; then
-    base="$repo/releases/download/$BDL_VERSION"
+  if [ -n "${EDL_VERSION:-}" ]; then
+    base="$repo/releases/download/$EDL_VERSION"
   else
     base="$repo/releases/latest/download"
   fi
-  base="${BDL_BASE_URL:-$base}"
+  base="${EDL_BASE_URL:-$base}"
 
   if command -v curl >/dev/null 2>&1; then
     fetch() { curl -fsSL --retry 3 -o "$2" "$1"; }
@@ -62,13 +62,13 @@ main() {
 
   mkdir -p "$dir"
   chmod 755 "$tmp/$file"
-  # Copy next to the target, then rename: safe even while bdl is running.
-  cp "$tmp/$file" "$dir/.bdl.new"
-  mv -f "$dir/.bdl.new" "$dir/bdl"
-  echo "Installed $("$dir/bdl" --version) to $dir/bdl"
+  # Copy next to the target, then rename: safe even while edl is running.
+  cp "$tmp/$file" "$dir/.edl.new"
+  mv -f "$dir/.edl.new" "$dir/edl"
+  echo "Installed $("$dir/edl" --version) to $dir/edl"
 
   case ":$PATH:" in
-    *":$dir:"*) echo "Run it with: bdl" ;;
+    *":$dir:"*) echo "Run it with: edl" ;;
     *)
       case "${SHELL:-}" in
         */zsh) rc="$HOME/.zshrc" ;;

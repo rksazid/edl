@@ -179,7 +179,7 @@ func (e *engine) ask(ctx context.Context, raw string, from, to int64) (*http.Res
 	if err != nil {
 		return nil, withoutLink(err)
 	}
-	req.Header.Set("User-Agent", "bdl/"+version)
+	req.Header.Set("User-Agent", "edl/"+version)
 	if to > 0 {
 		req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", from, to-1))
 	}

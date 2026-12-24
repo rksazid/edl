@@ -13,7 +13,7 @@ import (
 	"unicode"
 )
 
-// fileLink is a download link, split into the parts bdl needs.
+// fileLink is a download link, split into the parts edl needs.
 type fileLink struct {
 	raw       string
 	key       string    // path on the server; on S3, the object key inside the bucket
@@ -51,7 +51,7 @@ func parseLink(raw string) (fileLink, error) {
 	return l, nil
 }
 
-const maxName = 200 // file systems allow 255, and bdl adds ".part.json.tmp"
+const maxName = 200 // file systems allow 255, and edl adds ".part.json.tmp"
 
 // safeName reports whether a name that came from outside can be used for a
 // local file. It must not leave the folder, create a hidden file, or send

@@ -1,34 +1,37 @@
-# bdl
+# easy-downloader
 
-Downloads files fast from any `http` or `https` link, on macOS and Linux.
+`edl` downloads files fast from any `http` or `https` link, on macOS and Linux.
 
 A normal download uses one connection, and starts over or gives up when
-something goes wrong. `bdl` uses many connections, moves idle ones to the
+something goes wrong. `edl` uses many connections, moves idle ones to the
 slowest part, continues after a failure, and keeps going when a short-lived
 link expires.
 
 ## Install or update
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/rksazid/bdl/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/rksazid/easy-downloader/main/install.sh | sh
 ```
 
 This puts one file in `~/.local/bin`, without `sudo`. If that folder is not on
 your `PATH`, the installer prints the line to add.
+
+This tool used to be called `bdl`. To remove the old one, run
+`rm ~/.local/bin/bdl`. `edl` can continue its unfinished downloads.
 
 ## Use
 
 Copy a download link, then:
 
 ```sh
-bdl
+edl
 ```
 
 Paste the link when it asks. You can also pass it directly, but keep the quotes,
 because links often contain `&`:
 
 ```sh
-bdl "https://..."
+edl "https://..."
 ```
 
 The file goes to `~/Downloads`, or the current folder if you have none. Only you
@@ -43,7 +46,7 @@ can read it, until you change its permissions.
 | `--app NAME` | Heroku backups: app to ask for a new link (default: read from the link) |
 | `--no-heroku` | Heroku backups: never use the Heroku CLI |
 
-**Interrupted?** Run `bdl` again with a link to the same file. It continues
+**Interrupted?** Run `edl` again with a link to the same file. It continues
 where it stopped, if the server can send parts of a file.
 
 ## Which links work
@@ -51,7 +54,7 @@ where it stopped, if the server can send parts of a file.
 Any link that gives you the file itself: release pages, mirrors, CDNs, and
 signed links from S3, Google Cloud Storage, Azure and CloudFront.
 
-| Server | What `bdl` does |
+| Server | What `edl` does |
 |---|---|
 | Can send parts of a file | Uses many connections, and can resume |
 | Allows only a few connections | Uses as many as the server allows |
@@ -63,7 +66,7 @@ Pages that need a login, video sites and torrents do not work.
 ## When a link expires
 
 Signed links can expire within a minute. Running downloads may finish, but the
-server refuses new connections. `bdl` then asks you to paste a new link to the
+server refuses new connections. `edl` then asks you to paste a new link to the
 same file, and continues on open connections while it waits.
 
 For Heroku database backups on S3 it can get the new link itself. If you are
@@ -73,12 +76,12 @@ or `database_backups/<app>-MM-DD-YYYY-<number>.dump`.
 
 ## What to expect
 
-`bdl` cannot go faster than your internet connection. It helps most when the
+`edl` cannot go faster than your internet connection. It helps most when the
 server is far away or limits the speed of each connection.
 
 ## Checks
 
-The file gets its final name only when it is complete. `bdl` checks the size
+The file gets its final name only when it is complete. `edl` checks the size
 when the server gives one, your `--sha256` checksum, and the S3 checksum when
 there is one. For PostgreSQL `.dump` files it also checks that `pg_restore` can
 read them, if it is installed.
@@ -89,7 +92,7 @@ gives access to the file.
 ## Uninstall
 
 ```sh
-rm ~/.local/bin/bdl
+rm ~/.local/bin/edl
 ```
 
 ## Development

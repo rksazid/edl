@@ -6,7 +6,7 @@ rm -rf dist
 mkdir dist
 for target in darwin/arm64 darwin/amd64 linux/arm64 linux/amd64; do
   GOOS="${target%/*}" GOARCH="${target#*/}" CGO_ENABLED=0 \
-    go build -trimpath -ldflags "-s -w -X main.version=$version" -o "dist/bdl-${target%/*}-${target#*/}" .
+    go build -trimpath -ldflags "-s -w -X main.version=$version" -o "dist/edl-${target%/*}-${target#*/}" .
 done
 cd dist
-if command -v sha256sum >/dev/null 2>&1; then sha256sum bdl-* > checksums.txt; else shasum -a 256 bdl-* > checksums.txt; fi
+if command -v sha256sum >/dev/null 2>&1; then sha256sum edl-* > checksums.txt; else shasum -a 256 edl-* > checksums.txt; fi

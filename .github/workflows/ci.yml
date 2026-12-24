@@ -24,8 +24,8 @@ jobs:
       - name: installer
         run: |
           ./build.sh v0.0.0-ci
-          BDL_BASE_URL="file://$PWD/dist" sh install.sh
-          "$HOME/.local/bin/bdl" --version | grep v0.0.0-ci
-          echo damaged | tee -a dist/bdl-* > /dev/null
-          ! BDL_BASE_URL="file://$PWD/dist" BDL_INSTALL_DIR="$RUNNER_TEMP/bad" sh install.sh
-          test ! -e "$RUNNER_TEMP/bad/bdl"
+          EDL_BASE_URL="file://$PWD/dist" sh install.sh
+          "$HOME/.local/bin/edl" --version | grep v0.0.0-ci
+          echo damaged | tee -a dist/edl-* > /dev/null
+          ! EDL_BASE_URL="file://$PWD/dist" EDL_INSTALL_DIR="$RUNNER_TEMP/bad" sh install.sh
+          test ! -e "$RUNNER_TEMP/bad/edl"

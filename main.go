@@ -1,5 +1,6 @@
-// Command bdl downloads a file quickly, over many connections, and keeps going
-// when a connection drops or a short-lived download link expires.
+// Command edl, the easy downloader, fetches a file quickly over many
+// connections. It keeps going when a connection drops or a short-lived download
+// link expires.
 package main
 
 import (
@@ -19,11 +20,11 @@ import (
 
 var version = "dev" // set by the release build
 
-const usage = `bdl downloads files from any http or https link, fast.
+const usage = `edl, the easy downloader: gets files from any http or https link, fast.
 
 Usage:
-  bdl                  asks for the link, so you do not need quotes
-  bdl "<link>"         put the link in quotes: it contains & characters
+  edl                  asks for the link, so you do not need quotes
+  edl "<link>"         put the link in quotes: it contains & characters
 
 Options:
   -o, --output PATH    file or folder to save to (default: ~/Downloads)
@@ -37,8 +38,8 @@ For Heroku database backups on S3:
       --app NAME       app to ask for a new link (default: read from the link)
       --no-heroku      never use the Heroku CLI
 
-When a link expires, bdl asks you to paste a new one. For Heroku backups it gets
-one through your Heroku login. If a download is interrupted, run bdl again with
+When a link expires, edl asks you to paste a new one. For Heroku backups it gets
+one through your Heroku login. If a download is interrupted, run edl again with
 a link to the same file and it continues where it stopped.
 `
 
@@ -52,7 +53,7 @@ func run(ctx context.Context, args []string, in *os.File, out *os.File) int {
 	opt := defaultOptions()
 	var output, app, checksum string
 	var noHeroku, force, showVersion bool
-	flags := flag.NewFlagSet("bdl", flag.ContinueOnError)
+	flags := flag.NewFlagSet("edl", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	flags.StringVar(&output, "o", "", "")
 	flags.StringVar(&output, "output", "", "")
@@ -65,7 +66,7 @@ func run(ctx context.Context, args []string, in *os.File, out *os.File) int {
 	flags.BoolVar(&showVersion, "version", false, "")
 
 	fail := func(format string, a ...any) int {
-		fmt.Fprintf(os.Stderr, "bdl: "+format+"\n", a...)
+		fmt.Fprintf(os.Stderr, "edl: "+format+"\n", a...)
 		return 1
 	}
 
@@ -76,7 +77,7 @@ func run(ctx context.Context, args []string, in *os.File, out *os.File) int {
 			fmt.Fprint(out, usage)
 			return 0
 		} else if err != nil {
-			return fail("%v (see bdl --help)", err)
+			return fail("%v (see edl --help)", err)
 		}
 		if flags.NArg() == 0 {
 			break
@@ -84,11 +85,11 @@ func run(ctx context.Context, args []string, in *os.File, out *os.File) int {
 		links, rest = append(links, flags.Arg(0)), flags.Args()[1:]
 	}
 	if showVersion {
-		fmt.Fprintf(out, "bdl %s %s/%s\n", version, runtime.GOOS, runtime.GOARCH)
+		fmt.Fprintf(out, "edl %s %s/%s\n", version, runtime.GOOS, runtime.GOARCH)
 		return 0
 	}
 	if len(links) > 1 {
-		return fail("one link at a time, please (see bdl --help)")
+		return fail("one link at a time, please (see edl --help)")
 	}
 	if opt.connections < 1 || opt.connections > 64 {
 		return fail("--connections must be between 1 and 64")
@@ -114,7 +115,7 @@ func run(ctx context.Context, args []string, in *os.File, out *os.File) int {
 		done()
 		if err != nil || strings.TrimSpace(line) == "" {
 			fmt.Fprintln(out)
-			return fail("no link given (see bdl --help)")
+			return fail("no link given (see edl --help)")
 		}
 		links = append(links, line)
 	}
@@ -144,11 +145,11 @@ func run(ctx context.Context, args []string, in *os.File, out *os.File) int {
 	scr.mu.Unlock()
 	partial := ""
 	if _, statErr := os.Stat(j.statePath()); j.dest != "" && statErr == nil {
-		partial = " Progress is saved: run bdl again with a link to the same file to continue."
+		partial = " Progress is saved: run edl again with a link to the same file to continue."
 	}
 	switch {
 	case ctx.Err() != nil:
-		fmt.Fprintln(os.Stderr, "bdl: stopped."+partial)
+		fmt.Fprintln(os.Stderr, "edl: stopped."+partial)
 		return 130
 	case errors.Is(err, errNoNewLink):
 		return fail("the server refused the link. It may have expired, or need a login.%s", partial)
