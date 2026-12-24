@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"mime"
 	"net/url"
 	"path"
 	"regexp"
@@ -12,22 +13,22 @@ import (
 	"unicode"
 )
 
-// backupLink is a presigned download link, split into the parts bdl needs.
-type backupLink struct {
+// fileLink is a download link, split into the parts bdl needs.
+type fileLink struct {
 	raw       string
-	key       string    // object key inside the bucket, such as "my-app/my-app-01-02-2026-1767312000.dump"
-	fileName  string    // last part of the key, safe to use as a local file name
+	key       string    // path on the server; on S3, the object key inside the bucket
+	fileName  string    // last part of the key, safe to use as a local file name; may be empty
 	onS3      bool      // served by S3 itself, over https
 	expiresAt time.Time // zero when the link does not say
 }
 
-func parseLink(raw string) (backupLink, error) {
+func parseLink(raw string) (fileLink, error) {
 	raw = strings.Trim(strings.TrimSpace(raw), `"'`)
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
-		return backupLink{}, errors.New("that is not a download link (it should start with https://)")
+		return fileLink{}, errors.New("that is not a download link (it should start with https://)")
 	}
-	l := backupLink{raw: raw, key: strings.TrimPrefix(u.Path, "/")}
+	l := fileLink{raw: raw, key: strings.TrimPrefix(u.Path, "/"), expiresAt: linkExpiry(u.Query())}
 	// Path-style S3 links carry the bucket as the first path segment.
 	if m := s3Host.FindStringSubmatch(u.Hostname()); m != nil {
 		l.onS3 = u.Scheme == "https"
@@ -35,23 +36,83 @@ func parseLink(raw string) (backupLink, error) {
 			_, l.key, _ = strings.Cut(l.key, "/")
 		}
 	}
-	l.fileName = path.Base(l.key)
-	if l.key == "" || strings.ContainsAny(l.fileName, `/\`) {
-		return backupLink{}, errors.New("that link does not name a file")
-	}
-	// The name comes from the link, so it must not create a hidden file or send
-	// control codes to the terminal.
-	unprintable := func(r rune) bool { return !unicode.IsPrint(r) }
-	if strings.HasPrefix(l.fileName, ".") || strings.ContainsFunc(l.fileName, unprintable) {
-		return backupLink{}, fmt.Errorf("that link has an unsafe file name (%q)", l.fileName)
-	}
-	q := u.Query()
-	if signed, err := time.Parse("20060102T150405Z", q.Get("X-Amz-Date")); err == nil {
-		if secs, err := strconv.Atoi(q.Get("X-Amz-Expires")); err == nil {
-			l.expiresAt = signed.Add(time.Duration(secs) * time.Second)
+	if l.key == "" {
+		if u.RawQuery == "" {
+			return fileLink{}, errors.New("that link does not name a file")
 		}
+		return l, nil // the server may still give the file a name
+	}
+	l.fileName = path.Base(l.key)
+	if len(l.fileName) > maxName {
+		l.fileName = "" // a token, not a name
+	} else if !safeName(l.fileName) {
+		return fileLink{}, fmt.Errorf("that link has an unsafe file name (%q)", l.fileName)
 	}
 	return l, nil
+}
+
+const maxName = 200 // file systems allow 255, and bdl adds ".part.json.tmp"
+
+// safeName reports whether a name that came from outside can be used for a
+// local file. It must not leave the folder, create a hidden file, or send
+// control codes to the terminal.
+func safeName(name string) bool {
+	unprintable := func(r rune) bool { return !unicode.IsPrint(r) }
+	return name != "" && len(name) <= maxName && !strings.HasPrefix(name, ".") &&
+		!strings.ContainsAny(name, `/\`) && !strings.ContainsFunc(name, unprintable)
+}
+
+// linkExpiry reads the expiry time from the signed links of the large storage
+// services. It is zero when the link does not say.
+func linkExpiry(q url.Values) time.Time {
+	for _, vendor := range []string{"X-Amz-", "X-Goog-"} {
+		signed, err := time.Parse("20060102T150405Z", q.Get(vendor+"Date"))
+		secs, err2 := strconv.Atoi(q.Get(vendor + "Expires"))
+		if err == nil && err2 == nil {
+			return signed.Add(time.Duration(secs) * time.Second)
+		}
+	}
+	if q.Has("sig") { // Azure
+		if t, err := time.Parse(time.RFC3339, q.Get("se")); err == nil {
+			return t
+		}
+	}
+	if q.Has("Signature") { // CloudFront, and older S3 and Google links
+		if secs, err := strconv.ParseInt(q.Get("Expires"), 10, 64); err == nil {
+			return time.Unix(secs, 0)
+		}
+	}
+	return time.Time{}
+}
+
+// localName picks a name for the file: what the server calls it, or else the
+// name in the link, or in the address the link leads to.
+func (l fileLink) localName(disposition string, final *url.URL) string {
+	if _, params, err := mime.ParseMediaType(disposition); err == nil && safeName(params["filename"]) {
+		return params["filename"]
+	}
+	end := path.Base(final.Path)
+	if !safeName(end) {
+		end = ""
+	}
+	for _, name := range []string{l.fileName, end} {
+		if path.Ext(name) != "" {
+			return name
+		}
+	}
+	for _, name := range []string{l.fileName, end} {
+		if name != "" {
+			return name
+		}
+	}
+	return "download"
+}
+
+// mayReplace reports whether a new link can be for the same file. Outside S3
+// the path may hold a token, so there the name is enough. The size and version
+// are always compared before any data is used.
+func (l fileLink) mayReplace(old fileLink) bool {
+	return l.key == old.key || !old.onS3 && l.fileName == old.fileName
 }
 
 // These patterns are strict on purpose: both values end up in a command that
@@ -66,9 +127,10 @@ var (
 	s3Host = regexp.MustCompile(`^(.+\.)?s3(?:-accelerate)?(?:[.-](?:dualstack\.)?[a-z]{2}(?:-[a-z]+)+-\d)?\.amazonaws\.com$`)
 )
 
-// herokuApp works out which app a backup belongs to. Backups live in a folder
-// named after the app, or in a shared folder with the app in the file name.
-func (l backupLink) herokuApp() string {
+// herokuApp works out which app a database backup belongs to, and is empty for
+// any other file. Backups live in a folder named after the app, or in a shared
+// folder with the app in the file name.
+func (l fileLink) herokuApp() string {
 	if !l.onS3 || !safeKey.MatchString(l.key) {
 		return ""
 	}

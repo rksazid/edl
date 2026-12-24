@@ -4,11 +4,15 @@ import (
 	"bytes"
 	"context"
 	"crypto/md5"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
+	"math"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -29,30 +33,36 @@ type job struct {
 	opt    options
 	link   *linkSource
 	screen *screen
-	dest   string // final path
+	output string // file or folder to save to, empty for the usual place
+	dest   string // final path; worked out from output when empty
+	sha256 string // expected checksum in lower-case hex, if known
 	force  bool
+	key    string // of the link that the download started with
 }
 
-func (j job) partPath() string  { return j.dest + ".part" }
-func (j job) statePath() string { return j.dest + ".part.json" }
+func (j *job) partPath() string  { return j.dest + ".part" }
+func (j *job) statePath() string { return j.dest + ".part.json" }
 
-func (j job) run(ctx context.Context) error {
+func (j *job) run(ctx context.Context) error {
 	e := newEngine(j.opt, j.link, j.screen.say)
 	remote, err := e.probe(ctx)
 	if err != nil {
 		return err
 	}
-	if remote.Size <= 0 {
-		return errors.New("the server did not say how big the file is")
+	if remote.Size == 0 {
+		return errors.New("the file on the server is empty")
 	}
 	e.remote = remote
+	link, _ := j.link.current()
+	j.key = link.key
+	if j.dest == "" {
+		if j.dest, err = destination(j.output, remote.name); err != nil {
+			return err
+		}
+	}
 
 	if info, err := os.Stat(j.dest); err == nil && !j.force {
-		if info.Size() == remote.Size {
-			j.screen.say("Already downloaded: %s", j.dest)
-			return nil
-		}
-		return fmt.Errorf("%s already exists with a different size (use --force to replace it)", j.dest)
+		return j.existing(info, remote)
 	}
 
 	part, err := os.OpenFile(j.partPath(), os.O_RDWR|os.O_CREATE, 0o600)
@@ -71,20 +81,25 @@ func (j job) run(ctx context.Context) error {
 			return err
 		}
 	}
-	left := e.left()
+	left := max(e.left(), 0)
 	if free, ok := freeSpace(filepath.Dir(j.dest)); ok && free < left {
 		return fmt.Errorf("not enough disk space: %s needed, %s free", bytesText(left), bytesText(free))
 	}
-	if err := part.Truncate(remote.Size); err != nil {
+	if err := part.Truncate(max(remote.Size, 0)); err != nil {
 		return err
 	}
 
-	connections := j.opt.connections
-	if !remote.ranges {
-		connections = 1
+	size := "size unknown"
+	if remote.Size > 0 {
+		size = bytesText(remote.Size)
 	}
-	j.screen.say("%s   %s   %d connections", filepath.Base(j.dest), bytesText(remote.Size), connections)
-	if left < remote.Size {
+	j.screen.say("%s   %s", filepath.Base(j.dest), size)
+	if ext := strings.ToLower(filepath.Ext(j.dest)); remote.webPage && ext != ".html" && ext != ".htm" {
+		j.screen.say("Warning: the server sent a web page, not a file. The link may need a login.")
+	}
+	if !remote.ranges {
+		j.screen.say("This server only allows one connection, and cannot resume.")
+	} else if left < remote.Size {
 		j.screen.say("Resuming: %s already here.", bytesText(remote.Size-left))
 	}
 
@@ -97,7 +112,9 @@ func (j job) run(ctx context.Context) error {
 	}
 	stopWatching()
 	if err != nil {
-		if errors.Is(err, errChanged) || !remote.ranges {
+		// Progress is kept even when the file seems to have changed: the new
+		// link may have been the wrong one, and resuming compares again.
+		if !remote.ranges {
 			os.Remove(j.statePath())
 			os.Remove(j.partPath())
 		} else if saveErr := j.saveState(e, part, remote); saveErr != nil {
@@ -106,6 +123,10 @@ func (j job) run(ctx context.Context) error {
 		return err
 	}
 
+	if remote.Size < 0 {
+		remote.Size = e.remote.Size
+		left = remote.Size
+	}
 	if err := j.check(part, remote); err != nil {
 		os.Remove(j.statePath()) // the next run must start over
 		return err
@@ -123,8 +144,27 @@ func (j job) run(ctx context.Context) error {
 	return nil
 }
 
+// existing decides what to do about a file that is already there.
+func (j *job) existing(info os.FileInfo, remote remoteFile) error {
+	if info.Size() != remote.Size {
+		return fmt.Errorf("%s already exists and is not the same size (use --force to replace it, or -o to choose another name)", j.dest)
+	}
+	if j.sha256 != "" {
+		f, err := os.Open(j.dest)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		if err := matches(f, sha256.New(), j.sha256); err != nil {
+			return fmt.Errorf("%s already exists, but %w (use --force to replace it)", j.dest, err)
+		}
+	}
+	j.screen.say("Already downloaded: %s", j.dest)
+	return nil
+}
+
 // watch draws progress and saves the resume file until it is stopped.
-func (j job) watch(e *engine, part *os.File, remote remoteFile) (stop func()) {
+func (j *job) watch(e *engine, part *os.File, remote remoteFile) (stop func()) {
 	quit, done := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(done)
@@ -148,15 +188,14 @@ func (j job) watch(e *engine, part *os.File, remote remoteFile) (stop func()) {
 	return func() { close(quit); <-done }
 }
 
-func (j job) saveState(e *engine, part *os.File, remote remoteFile) error {
+func (j *job) saveState(e *engine, part *os.File, remote remoteFile) error {
 	// Order matters: note what is missing first, then flush. Data written in
 	// between is fetched twice at worst, and never assumed to be there.
 	_, _, _, todo := e.status()
 	if err := part.Sync(); err != nil {
 		return err
 	}
-	key := j.link.key()
-	data, err := json.Marshal(resumeFile{remoteFile: remote, Key: key, Todo: todo})
+	data, err := json.Marshal(resumeFile{remoteFile: remote, Key: j.key, Todo: todo})
 	if err != nil {
 		return err
 	}
@@ -168,16 +207,20 @@ func (j job) saveState(e *engine, part *os.File, remote remoteFile) error {
 }
 
 // loadPieces returns nil when there is nothing usable to resume from.
-func (j job) loadPieces(remote remoteFile, part *os.File) []*piece {
+func (j *job) loadPieces(remote remoteFile, part *os.File) []*piece {
 	data, err := os.ReadFile(j.statePath())
 	if err != nil || !remote.ranges {
 		return nil
 	}
 	var r resumeFile
 	info, statErr := part.Stat()
-	key := j.link.key()
-	if json.Unmarshal(data, &r) != nil || statErr != nil || info.Size() != remote.Size ||
-		r.Size != remote.Size || r.ETag != remote.ETag || r.Key != key {
+	readErr := json.Unmarshal(data, &r)
+	link, _ := j.link.current()
+	now := http.Header{"Etag": {remote.ETag}, "Last-Modified": {remote.Modified}}
+	// Without a version to compare, the link has to be for the same path.
+	sameLink := r.Key == link.key || !link.onS3 && remote.ETag+remote.Modified != ""
+	if readErr != nil || statErr != nil || info.Size() != remote.Size ||
+		!r.sameVersion(remote.Size, now, link.onS3) || !sameLink {
 		j.screen.say("The partial download is from a different file, so starting over.")
 		return nil
 	}
@@ -194,18 +237,20 @@ func (j job) loadPieces(remote remoteFile, part *os.File) []*piece {
 var plainMD5 = regexp.MustCompile(`^"[0-9a-f]{32}"$`)
 
 // check makes sure the file is what the server has, as far as can be told.
-func (j job) check(f *os.File, remote remoteFile) error {
+func (j *job) check(f *os.File, remote remoteFile) error {
 	if info, err := f.Stat(); err != nil || info.Size() != remote.Size {
 		return errors.New("the downloaded file has the wrong size")
 	}
-	// S3 uses the MD5 as ETag for files uploaded in one go, unless KMS is on.
-	if j.link.onS3() && plainMD5.MatchString(remote.ETag) && (remote.encryption == "" || remote.encryption == "AES256") {
-		sum := md5.New()
-		if _, err := io.Copy(sum, io.NewSectionReader(f, 0, remote.Size)); err != nil {
-			return err
+	if j.sha256 != "" {
+		if err := matches(f, sha256.New(), j.sha256); err != nil {
+			return fmt.Errorf("the downloaded file is not the expected one: %w", err)
 		}
-		if hex.EncodeToString(sum.Sum(nil)) != strings.Trim(remote.ETag, `"`) {
-			return errors.New("the downloaded file is damaged (checksum mismatch), please run bdl again")
+	}
+	link, _ := j.link.current()
+	// S3 uses the MD5 as ETag for files uploaded in one go, unless KMS is on.
+	if link.onS3 && plainMD5.MatchString(remote.ETag) && (remote.encryption == "" || remote.encryption == "AES256") {
+		if err := matches(f, md5.New(), strings.Trim(remote.ETag, `"`)); err != nil {
+			return fmt.Errorf("the downloaded file is damaged: %w, please run bdl again", err)
 		}
 	}
 	if !strings.HasSuffix(j.dest, ".dump") {
@@ -213,7 +258,9 @@ func (j job) check(f *os.File, remote remoteFile) error {
 	}
 	magic := make([]byte, 5)
 	if _, err := f.ReadAt(magic, 0); err != nil || !bytes.Equal(magic, []byte("PGDMP")) {
-		j.screen.say("Warning: this does not look like a pg_dump custom-format file.")
+		if link.herokuApp() != "" { // other programs make .dump files too
+			j.screen.say("Warning: this does not look like a pg_dump custom-format file.")
+		}
 		return nil
 	}
 	if _, err := exec.LookPath("pg_restore"); err == nil {
@@ -224,37 +271,101 @@ func (j job) check(f *os.File, remote remoteFile) error {
 	return nil
 }
 
-// runSingle is for servers that cannot send parts of a file.
-func (e *engine) runSingle(ctx context.Context, out *os.File) error {
-	p := &piece{end: e.remote.Size, active: true, began: time.Now()}
-	e.mu.Lock()
-	e.pieces = []*piece{p}
-	e.mu.Unlock()
-	resp, _, err := e.get(ctx, 0, 0)
-	if err != nil {
+// matches compares the checksum of a whole file with the expected one.
+func matches(f *os.File, sum hash.Hash, want string) error {
+	if _, err := io.Copy(sum, io.NewSectionReader(f, 0, math.MaxInt64)); err != nil {
 		return err
 	}
-	defer resp.Body.Close()
-	buf := make([]byte, 256<<10)
-	for {
-		n, readErr := resp.Body.Read(buf)
-		if n > 0 {
-			if p.pos+int64(n) > p.end {
-				return errChanged
-			}
-			if _, err := out.WriteAt(buf[:n], p.pos); err != nil {
+	if hex.EncodeToString(sum.Sum(nil)) != want {
+		return errors.New("its checksum does not match")
+	}
+	return nil
+}
+
+// runSingle is for servers that cannot send parts of a file. A lost connection
+// means starting from the first byte.
+func (e *engine) runSingle(ctx context.Context, out *os.File) error {
+	for failures := 0; ; {
+		gen, err := e.fetchWhole(ctx, out)
+		var status statusError
+		switch {
+		case err == nil:
+			return nil
+		case ctx.Err() != nil:
+			return ctx.Err()
+		case errors.Is(err, errRefused):
+			if err := e.link.replace(ctx, gen); err != nil {
 				return err
 			}
+			continue
+		case errors.Is(err, errChanged), errors.As(err, &status) && status.permanent(), isDiskError(err):
+			return err
+		}
+		if failures++; failures > e.opt.maxFailures {
+			return fmt.Errorf("the connection keeps failing: %w", err)
+		}
+		e.say("The connection failed (%v). Starting over...", err)
+		select {
+		case <-time.After(max(e.pause(failures), status.retryAfter)):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
+func (e *engine) fetchWhole(ctx context.Context, out *os.File) (gen int, err error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	p := &piece{end: max(e.remote.Size, 0), active: true}
+	e.mu.Lock()
+	e.pieces, e.speed = []*piece{p}, 0
+	e.mu.Unlock()
+	// An earlier try may have written more than this one will.
+	if err := out.Truncate(0); err != nil {
+		return 0, diskError{err}
+	}
+	resp, gen, err := e.get(ctx, 0, 0)
+	if err != nil {
+		return gen, err
+	}
+	defer resp.Body.Close()
+	if resp.ContentLength >= 0 && e.remote.Size >= 0 && resp.ContentLength != e.remote.Size {
+		return gen, errChanged
+	}
+
+	e.mu.Lock()
+	p.began = time.Now()
+	e.mu.Unlock()
+	watchdog := time.AfterFunc(e.opt.stall, cancel)
+	defer watchdog.Stop()
+	buf := make([]byte, 256<<10)
+	for pos := int64(0); ; {
+		n, readErr := resp.Body.Read(buf)
+		watchdog.Reset(e.opt.stall)
+		if n > 0 {
+			if _, err := out.WriteAt(buf[:n], pos); err != nil {
+				return gen, diskError{err}
+			}
+			pos += int64(n)
 			e.mu.Lock()
-			p.pos += int64(n)
+			p.pos = pos
 			e.speed = p.rate()
 			e.mu.Unlock()
 		}
-		if readErr == io.EOF && p.left() == 0 {
-			return nil
-		}
-		if readErr != nil {
-			return withoutLink(readErr)
+		switch {
+		case readErr == io.EOF && e.remote.Size < 0:
+			if resp.ContentLength < 0 && len(resp.TransferEncoding) == 0 {
+				e.say("Warning: the server did not say where the file ends, so bdl cannot tell if it is complete.")
+			}
+			e.remote.Size = pos
+			return gen, nil
+		case readErr == io.EOF && pos == e.remote.Size:
+			return gen, nil
+		case readErr == io.EOF:
+			return gen, io.ErrUnexpectedEOF
+		case readErr != nil:
+			return gen, withoutLink(readErr)
 		}
 	}
 }

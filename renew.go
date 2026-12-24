@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -17,7 +18,7 @@ import (
 
 var errNoNewLink = errors.New("no new link")
 
-// renewer gets a fresh link for the same backup.
+// renewer gets a fresh link for the same file.
 type renewer interface {
 	renew(ctx context.Context) (string, error)
 }
@@ -79,7 +80,7 @@ type promptRenewer struct {
 }
 
 func (p promptRenewer) renew(ctx context.Context) (string, error) {
-	done := p.ask("The link has expired. Paste a new link for the same backup, or press Enter to stop: ")
+	done := p.ask("The link no longer works. Paste a new link to the same file, or press Enter to stop: ")
 	defer done()
 	line, err := p.lines.next(ctx)
 	if err != nil || strings.TrimSpace(line) == "" {
@@ -125,38 +126,59 @@ type linkSource struct {
 	say      func(string, ...any)
 
 	mu       sync.Mutex
-	link     backupLink
+	link     fileLink
 	gen      int  // counts replacements
 	worked   bool // the server has accepted this link at least once
 	rejected bool // the server has refused this link
 	skew     time.Duration
 
+	// Where the link redirects to, so that not every connection has to ask.
+	target        string
+	targetExpires time.Time
+
 	renewing sync.Mutex // held while a new link is being fetched
 }
 
-func (s *linkSource) current() (string, int) {
+func (s *linkSource) current() (fileLink, int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.link.raw, s.gen
+	return s.link, s.gen
 }
 
-func (s *linkSource) key() string {
+// address says where to send a request: to the end of the redirects when that
+// is known (moved), or else to the link itself.
+func (s *linkSource) address() (raw string, gen int, moved bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.link.key
+	if s.targetWorks() {
+		return s.target, s.gen, true
+	}
+	return s.link.raw, s.gen, false
 }
 
-func (s *linkSource) onS3() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.link.onS3
+func (s *linkSource) targetWorks() bool {
+	return s.target != "" && !s.past(s.targetExpires)
 }
 
-func (s *linkSource) accepted(gen int) {
+// lost forgets a redirect target that stopped working.
+func (s *linkSource) lost(target string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if gen == s.gen {
-		s.worked = true
+	if s.target == target {
+		s.target = ""
+	}
+}
+
+// accepted notes that the link works. target is where it redirected to, or nil.
+func (s *linkSource) accepted(gen int, target *url.URL) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if gen != s.gen {
+		return
+	}
+	s.worked = true
+	if target != nil {
+		s.target, s.targetExpires = target.String(), linkExpiry(target.Query())
 	}
 }
 
@@ -180,11 +202,11 @@ func (s *linkSource) serverTime(t time.Time) {
 func (s *linkSource) expired() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.rejected || s.pastExpiry()
+	return s.rejected || s.past(s.link.expiresAt) && !s.targetWorks()
 }
 
-func (s *linkSource) pastExpiry() bool {
-	return !s.link.expiresAt.IsZero() && time.Now().Add(s.skew).After(s.link.expiresAt.Add(-2*time.Second))
+func (s *linkSource) past(expiry time.Time) bool {
+	return !expiry.IsZero() && time.Now().Add(s.skew).After(expiry.Add(-2*time.Second))
 }
 
 // replace gets a new link unless another connection already replaced
@@ -199,11 +221,11 @@ func (s *linkSource) replace(ctx context.Context, gen int) error {
 		return nil
 	}
 	s.rejected = true
-	refusedWhileFresh := s.gen > 0 && !s.worked && !s.pastExpiry()
+	refusedWhileFresh := s.gen > 0 && !s.worked && !s.past(s.link.expiresAt)
 	old := s.link
 	s.mu.Unlock()
 	if refusedWhileFresh {
-		return errors.New("the server refused the new link too, so you may not have access to this backup")
+		return errors.New("the server refused the new link too, so you may not have access to this file")
 	}
 
 	for i := 0; i < len(s.renewers); i++ {
@@ -219,7 +241,7 @@ func (s *linkSource) replace(ctx context.Context, gen int) error {
 			continue
 		}
 		link, err := parseLink(raw)
-		if err == nil && link.key != old.key {
+		if err == nil && !link.mayReplace(old) {
 			err = fmt.Errorf("that link is for a different file (%s)", link.fileName)
 		}
 		if err != nil {
@@ -230,7 +252,7 @@ func (s *linkSource) replace(ctx context.Context, gen int) error {
 			continue
 		}
 		s.mu.Lock()
-		s.link, s.gen, s.worked, s.rejected = link, s.gen+1, false, false
+		s.link, s.gen, s.worked, s.rejected, s.target = link, s.gen+1, false, false, ""
 		s.mu.Unlock()
 		s.say("Got a new link. Carrying on.")
 		return nil

@@ -56,6 +56,10 @@ func (s *screen) progress(size, left int64, speed float64, open int) {
 	if s.asking {
 		return
 	}
+	if size < 0 { // not known, and left counts down from zero
+		s.line("", fmt.Sprintf("%s  %s/s", bytesText(-left), bytesText(int64(speed))))
+		return
+	}
 	share := float64(size-left) / float64(size)
 	eta := "--"
 	if speed > 1024 {
@@ -63,6 +67,13 @@ func (s *screen) progress(size, left int64, speed float64, open int) {
 	}
 	text := fmt.Sprintf("%3.0f%%  %s of %s  %s/s  %s left  %d conn",
 		share*100, bytesText(size-left), bytesText(size), bytesText(int64(speed)), eta, open)
+	const width = 20
+	full := int(share * width)
+	s.line(strings.Repeat("█", full)+strings.Repeat("░", width-full)+" ", text)
+}
+
+// line replaces the progress line, or prints one now and then to a log file.
+func (s *screen) line(bar, text string) {
 	if !s.fancy {
 		if time.Since(s.last) >= 3*time.Second {
 			s.last = time.Now()
@@ -70,10 +81,8 @@ func (s *screen) progress(size, left int64, speed float64, open int) {
 		}
 		return
 	}
-	const width = 20
-	full := int(share * width)
 	s.clear()
-	fmt.Fprint(s.out, strings.Repeat("█", full)+strings.Repeat("░", width-full)+" "+text)
+	fmt.Fprint(s.out, bar+text)
 	s.drawn = true
 }
 
@@ -103,8 +112,8 @@ func short(d time.Duration) string {
 	return fmt.Sprintf("%ds", int(d.Seconds()))
 }
 
-// withoutLink drops the link from a network error. The link gives access to
-// the backup, so it must not end up in logs.
+// withoutLink drops the link from a network error. A signed link gives access
+// to the file, so it must not end up in logs.
 func withoutLink(err error) error {
 	var u *url.Error
 	if errors.As(err, &u) {

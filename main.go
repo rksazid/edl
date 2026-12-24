@@ -1,5 +1,5 @@
-// Command bdl downloads database backups from S3 quickly, over many
-// connections, and keeps going when the short-lived download link expires.
+// Command bdl downloads a file quickly, over many connections, and keeps going
+// when a connection drops or a short-lived download link expires.
 package main
 
 import (
@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"syscall"
@@ -18,7 +19,7 @@ import (
 
 var version = "dev" // set by the release build
 
-const usage = `bdl downloads database backups from S3, fast.
+const usage = `bdl downloads files from any http or https link, fast.
 
 Usage:
   bdl                  asks for the link, so you do not need quotes
@@ -26,15 +27,19 @@ Usage:
 
 Options:
   -o, --output PATH    file or folder to save to (default: ~/Downloads)
-  -c, --connections N  parallel connections, 1 to 64 (default: 16)
-      --app NAME       Heroku app to ask for a new link (default: read from the link)
-      --no-heroku      never use the Heroku CLI, ask for a new link instead
+  -c, --connections N  parallel connections, 1 to 64 (default: 16, and up to 32
+                       while that makes the download faster)
+      --sha256 HEX     check the file against this SHA-256 checksum
       --force          replace a file that already exists
       --version        show the version
 
-When a link expires, bdl gets a new one through your Heroku login, or asks you
-to paste one. If a download is interrupted, run bdl again with a link to the
-same backup and it continues where it stopped.
+For Heroku database backups on S3:
+      --app NAME       app to ask for a new link (default: read from the link)
+      --no-heroku      never use the Heroku CLI
+
+When a link expires, bdl asks you to paste a new one. For Heroku backups it gets
+one through your Heroku login. If a download is interrupted, run bdl again with
+a link to the same file and it continues where it stopped.
 `
 
 func main() {
@@ -45,7 +50,7 @@ func main() {
 
 func run(ctx context.Context, args []string, in *os.File, out *os.File) int {
 	opt := defaultOptions()
-	var output, app string
+	var output, app, checksum string
 	var noHeroku, force, showVersion bool
 	flags := flag.NewFlagSet("bdl", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
@@ -53,6 +58,7 @@ func run(ctx context.Context, args []string, in *os.File, out *os.File) int {
 	flags.StringVar(&output, "output", "", "")
 	flags.IntVar(&opt.connections, "c", opt.connections, "")
 	flags.IntVar(&opt.connections, "connections", opt.connections, "")
+	flags.StringVar(&checksum, "sha256", "", "")
 	flags.StringVar(&app, "app", "", "")
 	flags.BoolVar(&noHeroku, "no-heroku", false, "")
 	flags.BoolVar(&force, "force", false, "")
@@ -87,6 +93,15 @@ func run(ctx context.Context, args []string, in *os.File, out *os.File) int {
 	if opt.connections < 1 || opt.connections > 64 {
 		return fail("--connections must be between 1 and 64")
 	}
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name == "c" || f.Name == "connections" {
+			opt.maxConnections = opt.connections // exactly what was asked for
+		}
+	})
+	checksum = strings.ToLower(strings.TrimSpace(checksum))
+	if checksum != "" && !sha256Hex.MatchString(checksum) {
+		return fail("--sha256 needs 64 characters, 0-9 and a-f")
+	}
 	if app != "" && !appName.MatchString(app) {
 		return fail("%q is not a Heroku app name", app)
 	}
@@ -94,7 +109,7 @@ func run(ctx context.Context, args []string, in *os.File, out *os.File) int {
 	scr := &screen{out: out, fancy: isTerminal(out)}
 	lines := &lineReader{src: in}
 	if len(links) == 0 {
-		done := scr.ask("Paste the backup link: ")
+		done := scr.ask("Paste the download link: ")
 		line, err := lines.next(ctx)
 		done()
 		if err != nil || strings.TrimSpace(line) == "" {
@@ -107,23 +122,20 @@ func run(ctx context.Context, args []string, in *os.File, out *os.File) int {
 	if err != nil {
 		return fail("%v", err)
 	}
-	dest, err := destination(output, link.fileName)
-	if err != nil {
-		return fail("%v", err)
-	}
 
 	src := &linkSource{link: link, say: scr.say}
 	if app == "" {
 		app = link.herokuApp()
 	}
-	if !noHeroku {
+	if !noHeroku && (app != "" || link.onS3 && strings.HasSuffix(link.key, ".dump")) {
 		src.renewers = append(src.renewers, herokuRenewer{app: app, key: link.key, say: scr.say})
 	}
 	if isTerminal(in) {
 		src.renewers = append(src.renewers, promptRenewer{lines: lines, ask: scr.ask})
 	}
 
-	err = job{opt: opt, link: src, screen: scr, dest: dest, force: force}.run(ctx)
+	j := &job{opt: opt, link: src, screen: scr, output: output, sha256: checksum, force: force}
+	err = j.run(ctx)
 	if err == nil {
 		return 0
 	}
@@ -131,18 +143,20 @@ func run(ctx context.Context, args []string, in *os.File, out *os.File) int {
 	scr.clear()
 	scr.mu.Unlock()
 	partial := ""
-	if _, statErr := os.Stat(dest + ".part.json"); statErr == nil {
-		partial = " Progress is saved: run bdl again with a link to the same backup to continue."
+	if _, statErr := os.Stat(j.statePath()); j.dest != "" && statErr == nil {
+		partial = " Progress is saved: run bdl again with a link to the same file to continue."
 	}
 	switch {
 	case ctx.Err() != nil:
 		fmt.Fprintln(os.Stderr, "bdl: stopped."+partial)
 		return 130
 	case errors.Is(err, errNoNewLink):
-		return fail("the link has expired and there is no new one.%s", partial)
+		return fail("the server refused the link. It may have expired, or need a login.%s", partial)
 	}
 	return fail("%v.%s", err, partial)
 }
+
+var sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 func destination(output, name string) (string, error) {
 	if output == "" {
