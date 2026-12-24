@@ -201,7 +201,7 @@ func TestLimitRecoversWhenTheServerIsLessBusy(t *testing.T) {
 	e := newEngine(options{connections: 16, maxConnections: 32, growEvery: time.Second, regrow: 30 * time.Second}, &linkSource{}, nil)
 	e.open = 3
 	e.turnedAway(os.ErrDeadlineExceeded) // a bad network, not a busy server
-	if e.limit != 16 || e.failures != 0 {
+	if e.limit != 16 || e.failures != 0 || e.growth.done {
 		t.Fatalf("after a timeout: limit %d, failures %d", e.limit, e.failures)
 	}
 	e.turnedAway(statusError{code: 503})
@@ -227,7 +227,7 @@ func TestMoreConnectionsForASlowServer(t *testing.T) {
 		t.Fatalf("%v\n%s", err, log)
 	}
 	assertDownloaded(t, j, s.data)
-	if s.peak < 5 {
+	if s.peak <= 2 { // how far it goes is tested above, without a real clock
 		t.Errorf("never more than %d connections", s.peak)
 	}
 }
@@ -662,5 +662,33 @@ func TestForceDoesNotCoverANameTheServerChose(t *testing.T) {
 	}
 	if code, log := runCLI(t, s.link(), "--force", "-o", notes); code != 0 {
 		t.Errorf("refused the name the person gave\n%s", log)
+	}
+}
+
+// A connection that hangs says nothing about how many the server allows.
+func TestStalledConnectionsDoNotLowerTheLimit(t *testing.T) {
+	t.Parallel()
+	s := newFakeS3(t, 8<<20)
+	s.rate = func(conn int) int {
+		if conn >= 1 && conn <= 4 {
+			return 128 << 10 // alone, each 1 MB piece would take 8 seconds
+		}
+		return 4 << 20
+	}
+	s.fault = func(conn, _ int) string {
+		if conn >= 5 && conn <= 8 {
+			return "stall"
+		}
+		return ""
+	}
+	j, _ := testJob(t, s.newLink(time.Minute), t.TempDir())
+	j.opt.stall = time.Second
+	began := time.Now()
+	if err := j.run(testContext(t)); err != nil {
+		t.Fatal(err)
+	}
+	assertDownloaded(t, j, s.data)
+	if took := time.Since(began); took > 5*time.Second {
+		t.Errorf("took %v, so idle connections did not help", took)
 	}
 }

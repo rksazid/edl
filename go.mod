@@ -1,3 +1,3 @@
-module github.com/rksazid/easy-downloader
+module github.com/rksazid/edl
 
 go 1.24

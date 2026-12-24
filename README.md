@@ -10,7 +10,7 @@ link expires.
 ## Install or update
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/rksazid/easy-downloader/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/rksazid/edl/main/install.sh | sh
 ```
 
 This puts one file in `~/.local/bin`, without `sudo`. If that folder is not on

@@ -441,8 +441,8 @@ func (e *engine) turnedAway(err error) {
 	var netErr net.Error
 	timedOut := errors.As(err, &netErr) && netErr.Timeout()
 	if e.open > 0 {
-		e.growth.done = true
 		if !timedOut {
+			e.growth.done = true
 			e.limit = min(e.limit, e.open)
 			e.loweredAt = time.Now()
 		}
@@ -575,8 +575,8 @@ func (e *engine) accept(p *piece) bool {
 }
 
 func (e *engine) fetch(ctx context.Context, p *piece, out *os.File) (gen int, err error) {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
 
 	e.mu.Lock()
 	from, to := p.pos, p.end
@@ -607,7 +607,7 @@ func (e *engine) fetch(ctx context.Context, p *piece, out *os.File) (gen int, er
 		return gen, nil
 	}
 
-	watchdog := time.AfterFunc(e.opt.stall, cancel)
+	watchdog := time.AfterFunc(e.opt.stall, func() { cancel(errStalled) })
 	defer watchdog.Stop()
 	buf := make([]byte, 256<<10)
 	pos := from
@@ -635,9 +635,20 @@ func (e *engine) fetch(ctx context.Context, p *piece, out *os.File) (gen int, er
 			if readErr == io.EOF {
 				readErr = io.ErrUnexpectedEOF
 			}
-			return gen, withoutLink(readErr)
+			return gen, readError(ctx, readErr)
 		}
 	}
+}
+
+// errStalled is a timeout, like the ones of the network itself.
+var errStalled = fmt.Errorf("the server stopped sending data: %w", os.ErrDeadlineExceeded)
+
+// readError explains why a response ended early.
+func readError(ctx context.Context, err error) error {
+	if context.Cause(ctx) == errStalled {
+		return errStalled
+	}
+	return withoutLink(err)
 }
 
 type diskError struct{ error }

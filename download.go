@@ -321,8 +321,8 @@ func (e *engine) runSingle(ctx context.Context, out *os.File) error {
 }
 
 func (e *engine) fetchWhole(ctx context.Context, out *os.File) (gen int, err error) {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
 
 	p := &piece{end: max(e.remote.Size, 0), active: true}
 	e.mu.Lock()
@@ -344,7 +344,7 @@ func (e *engine) fetchWhole(ctx context.Context, out *os.File) (gen int, err err
 	e.mu.Lock()
 	p.began = time.Now()
 	e.mu.Unlock()
-	watchdog := time.AfterFunc(e.opt.stall, cancel)
+	watchdog := time.AfterFunc(e.opt.stall, func() { cancel(errStalled) })
 	defer watchdog.Stop()
 	buf := make([]byte, 256<<10)
 	for pos := int64(0); ; {
@@ -375,7 +375,7 @@ func (e *engine) fetchWhole(ctx context.Context, out *os.File) (gen int, err err
 		case readErr == io.EOF:
 			return gen, io.ErrUnexpectedEOF
 		case readErr != nil:
-			return gen, withoutLink(readErr)
+			return gen, readError(ctx, readErr)
 		}
 	}
 }

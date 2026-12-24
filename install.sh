@@ -1,6 +1,6 @@
 #!/bin/sh
 # Installs or updates edl on macOS and Linux:
-#   curl -fsSL https://raw.githubusercontent.com/rksazid/easy-downloader/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/rksazid/edl/main/install.sh | sh
 #
 # Settings (environment variables):
 #   EDL_INSTALL_DIR  where to put edl   (default: ~/.local/bin)
@@ -11,7 +11,7 @@ fail() { echo "edl install: $*" >&2; exit 1; }
 
 # Everything is in a function, so a half-downloaded script does nothing.
 main() {
-  repo="https://github.com/rksazid/easy-downloader"
+  repo="https://github.com/rksazid/edl"
   dir="${EDL_INSTALL_DIR:-$HOME/.local/bin}"
 
   case "$(uname -s)" in

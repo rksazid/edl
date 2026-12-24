@@ -138,7 +138,7 @@ func testJob(t *testing.T, link string, dir string, renewers ...renewer) (job, *
 	log := &safeBuffer{}
 	scr := &screen{out: log}
 	return job{
-		opt: options{connections: 8, minPiece: 64 << 10, stall: 300 * time.Millisecond,
+		opt: options{connections: 8, minPiece: 64 << 10, stall: time.Second,
 			worthALink: 100 * time.Millisecond, maxFailures: 4, backoff: 5 * time.Millisecond},
 		link:   &linkSource{link: l, say: scr.say, renewers: renewers},
 		screen: scr,
