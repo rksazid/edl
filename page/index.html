@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>edl</title>
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<main class="window">
+  <header class="title">
+    <img src="icon.svg" alt="" width="22" height="22">
+    <span class="name">edl</span>
+    <span class="about">easy downloader</span>
+    <span class="version" id="version"></span>
+  </header>
+
+  <form id="form" class="body" hidden novalidate>
+    <div class="field">
+      <label class="lead" for="link">Paste a download link</label>
+      <textarea id="link" rows="3" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="https://"></textarea>
+    </div>
+
+    <div class="pair">
+      <div class="field">
+        <label for="output">Save to</label>
+        <input id="output" type="text" spellcheck="false" autocomplete="off" autocapitalize="off">
+        <p class="hint">A folder, or a full file name.</p>
+      </div>
+      <div class="field">
+        <label for="connections">Connections</label>
+        <input id="connections" type="number" min="1" max="64" step="1" inputmode="numeric" placeholder="Automatic">
+        <p class="hint">1 to 64. Automatic starts with 16 and adds up to 32 while that is faster.</p>
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="sha256">SHA-256 checksum</label>
+      <input id="sha256" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="Optional">
+      <p class="hint">edl checks the finished file against it.</p>
+    </div>
+
+    <label class="tick"><input id="force" type="checkbox"> Replace a file that already exists</label>
+
+    <fieldset>
+      <legend>Heroku database backups</legend>
+      <div class="field">
+        <label for="app">App to ask for a new link</label>
+        <input id="app" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="Read from the link">
+      </div>
+      <label class="tick"><input id="no-heroku" type="checkbox"> Never use the Heroku CLI</label>
+    </fieldset>
+
+    <p id="form-problem" class="problem" role="alert" hidden></p>
+    <div class="actions">
+      <button id="download" class="main" type="submit">Download</button>
+    </div>
+  </form>
+
+  <section id="run" class="body" hidden>
+    <div class="file">
+      <h1 id="file"></h1>
+      <span id="percent"></span>
+    </div>
+    <p id="where" class="where"></p>
+    <div id="map" class="map" role="progressbar" aria-label="Download progress" aria-valuemin="0" aria-valuemax="100"></div>
+    <p id="status" class="status"></p>
+
+    <form id="renew" class="renew" hidden novalidate>
+      <label for="new-link">The link no longer works. Paste a new link to the same file.</label>
+      <div class="row">
+        <input id="new-link" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="https://">
+        <button class="main" type="submit">Continue</button>
+      </div>
+    </form>
+
+    <p id="problem" class="problem" role="alert" hidden></p>
+    <ul id="messages" class="messages"></ul>
+
+    <div class="actions">
+      <button id="again" type="button" hidden></button>
+      <button id="retry" class="main" type="button" hidden></button>
+      <button id="show" class="main" type="button" hidden>Show in folder</button>
+      <button id="stop" type="button" hidden>Stop</button>
+    </div>
+  </section>
+
+  <section id="lost" class="body" hidden>
+    <h1 id="lost-title"></h1>
+    <p id="lost-text"></p>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

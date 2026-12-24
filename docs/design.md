@@ -9,8 +9,8 @@ time, so after a minute they lose them one by one.
 **Goals:** any direct `http` or `https` link; fast; finish whenever the server
 makes that possible; stay fast after a link expires; resume; one-line install on
 macOS and Linux; nothing else to install.
-**Not goals:** Windows, a graphical interface, torrents, video sites, pages that
-need a login, creating or restoring backups.
+**Not goals:** Windows, a desktop app to install, several downloads at once,
+torrents, video sites, pages that need a login, creating or restoring backups.
 
 ## Approaches considered
 
@@ -66,3 +66,37 @@ need a login, creating or restoring backups.
   not replace a file whose name only the server chose.
 - The app name and backup path come from a pasted link and end up in a command
   on a Heroku dyno, so both must match strict patterns.
+
+## In the browser (`edl --ui`)
+
+**Why:** for many people a window is easier than a command line, and a picture
+of the parts arriving says more than one line of text.
+
+| Approach | Why not |
+|---|---|
+| A desktop window | Needs libraries for each system, so no longer one file that builds anywhere |
+| A full-screen terminal program | Still a terminal, and the standard library has little for it |
+| **A page that `edl` serves to the browser** (chosen) | Every computer has a browser, and the standard library has the server |
+
+- `edl --ui` serves the page at `127.0.0.1` on a free port, opens the browser and
+  runs until Ctrl+C. A link and options on the command line fill in the form.
+- The page and the terminal are two displays of the same download. Both get the
+  same messages, and both can be asked for a new link.
+- One download at a time. The page asks every 0.4 seconds how it is going, and
+  draws the missing parts of the file as gaps that close.
+- Stop keeps the progress. Quitting `edl` during a download does the same.
+
+**Safety**
+- Any web site can make the browser send requests to this computer. So `edl`
+  makes a random token for each run and puts it after the `#` of the address,
+  which the browser does not send anywhere. The page must send it in a header
+  with every request, and another site can neither read it nor send that header.
+- Everyone on a computer can see the arguments of a running command. So the
+  browser is started with a file that only its owner can read, which sends it
+  on to the address. The file is removed when `edl` quits.
+- Requests must be for `127.0.0.1` itself, because a site can point its own name
+  at this computer.
+- About a download, the page is told the file name and the progress, never the
+  link.
+- The page loads nothing from the internet, and a content security policy keeps
+  it that way.

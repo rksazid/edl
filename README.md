@@ -37,6 +37,21 @@ edl "https://..."
 The file goes to `~/Downloads`, or the current folder if you have none. Only you
 can read it, until you change its permissions.
 
+If you prefer a window to a command line:
+
+```sh
+edl --ui
+```
+
+This opens `edl` as a page in your browser. It has a field for the link and
+every option from the table below. While a file downloads, it shows which parts
+have arrived, and you can stop and continue. When a link expires, it asks for a
+new one there. Afterwards it can show the file in its folder. A link or options
+after `--ui` fill in the form. Press Ctrl+C in the terminal to quit.
+
+The page is for your computer only. Other computers cannot reach it, and other
+web sites cannot use it.
+
 | Option | Meaning |
 |---|---|
 | `-o PATH` | File or folder to save to |
@@ -97,7 +112,8 @@ rm ~/.local/bin/edl
 
 ## Development
 
-Go, standard library only.
+Go, standard library only. The page for `edl --ui` is in `page/`, as plain HTML,
+CSS and JavaScript, and is built into the program.
 
 ```sh
 go test -race ./...

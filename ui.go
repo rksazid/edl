@@ -6,10 +6,18 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 )
+
+// display is where a download reports to: the terminal or the page.
+type display interface {
+	say(format string, args ...any)
+	file(dest string, size int64) // what is being saved, and its size or -1
+	progress(size, left int64, speed float64, open int, todo [][2]int64)
+}
 
 // screen prints messages and one progress line that updates in place.
 type screen struct {
@@ -50,7 +58,15 @@ func (s *screen) ask(question string) (done func()) {
 	}
 }
 
-func (s *screen) progress(size, left int64, speed float64, open int) {
+func (s *screen) file(dest string, size int64) {
+	text := "size unknown"
+	if size > 0 {
+		text = bytesText(size)
+	}
+	s.say("%s   %s", filepath.Base(dest), text)
+}
+
+func (s *screen) progress(size, left int64, speed float64, open int, _ [][2]int64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.asking {
