@@ -17,8 +17,7 @@ This puts one file in `~/.local/bin`, without `sudo`. If that folder is not on
 your `PATH`, the installer prints the line to add.
 
 This tool used to be called `bdl`. To remove the old one, run
-`rm ~/.local/bin/bdl`. `edl` can continue its unfinished
-S3 downloads.
+`rm ~/.local/bin/bdl`. `edl` starts its unfinished downloads over.
 
 ## Use
 

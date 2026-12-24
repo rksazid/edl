@@ -38,7 +38,7 @@ type job struct {
 	dest   string // final path; worked out from output when empty
 	sha256 string // expected checksum in lower-case hex, if known
 	force  bool
-	first  fileLink // the link that the download started with
+	first  fileLink // the link that the download started with; later ones are for the same site
 }
 
 func (j *job) partPath() string  { return j.dest + ".part" }
@@ -224,9 +224,8 @@ func (j *job) loadPieces(remote remoteFile, part *os.File) []*piece {
 	link, _ := j.link.current()
 	now := http.Header{"Etag": {remote.ETag}, "Last-Modified": {remote.Modified}}
 	// Another site could copy the version, so the site must be the same. Without
-	// a version to compare, the path must be too. Older files name no site.
-	sameSite := r.Site == link.site || r.Site == "" && link.onS3
-	sameLink := sameSite && (r.Key == link.key || !link.onS3 && remote.ETag+remote.Modified != "")
+	// a version to compare, the path must be too.
+	sameLink := r.Site == link.site && (r.Key == link.key || !link.onS3 && remote.ETag+remote.Modified != "")
 	if readErr != nil || statErr != nil || info.Size() != remote.Size ||
 		!r.sameVersion(remote.Size, now, link.onS3) || !sameLink {
 		j.screen.say("The partial download is from a different file, so starting over.")

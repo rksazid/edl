@@ -45,8 +45,9 @@ need a login, creating or restoring backups.
   working, `edl` goes back to the link itself.
 - A new link just for speed is requested only when more than 90 seconds are
   left. A link that is needed to finish is always requested.
-- A new link must be for the same path on S3, and for the same path or file name
-  elsewhere, because some sites put a token in the path.
+- A new link must be for the same site. On S3 that means the same bucket and
+  path. Elsewhere the same file name is enough, because some sites put a token in
+  the path.
 
 **Same file**
 - Every response must have the size and ETag the download started with. Mirrors

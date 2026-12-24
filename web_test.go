@@ -9,7 +9,6 @@ import (
 	"math/rand"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -520,31 +519,82 @@ func TestWrongNewLinkKeepsTheProgress(t *testing.T) {
 	t.Parallel()
 	s := newWebServer(t, 4<<20)
 	s.rate = 1 << 20
-	other := newWebServer(t, 2<<20)
-	u, _ := url.Parse(s.link())
 	s.first = func(n int, w http.ResponseWriter, r *http.Request) bool {
-		if n > 6 && r.URL.RawQuery == u.RawQuery {
+		if r.URL.RawQuery == "id=2" { // another, shorter file with the same name
+			w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+			return true
+		}
+		if n > 6 {
 			w.WriteHeader(http.StatusForbidden)
 			return true
 		}
 		return false
 	}
 	dir := t.TempDir()
-	j, _ := testJob(t, s.link(), dir, renewFunc(func(context.Context) (string, error) {
+	j, _ := testJob(t, s.link()+"?id=1", dir, renewFunc(func(context.Context) (string, error) {
 		time.Sleep(200 * time.Millisecond)
-		return other.link(), nil
+		return s.link() + "?id=2", nil
 	}))
 	if err := j.run(testContext(t)); !errors.Is(err, errChanged) {
 		t.Fatalf("got %v", err)
 	}
+	s.CloseClientConnections()
 	s.first = nil
-	j, log := testJob(t, s.link(), dir)
+	j, log := testJob(t, s.link()+"?id=1", dir)
 	if err := j.run(testContext(t)); err != nil {
 		t.Fatal(err)
 	}
 	assertDownloaded(t, j, s.data)
 	if !strings.Contains(log.String(), "Resuming") {
 		t.Errorf("the progress was lost:\n%s", log)
+	}
+}
+
+func TestNewLinkMustBeForTheSameSite(t *testing.T) {
+	const s3 = "https://b.s3.amazonaws.com/my-app/x.dump"
+	for _, tt := range []struct {
+		old, new string
+		want     bool
+	}{
+		{s3, s3 + "?sig=2", true},
+		{s3, "https://s3.us-east-1.amazonaws.com/b/my-app/x.dump", true}, // the same bucket, written differently
+		{s3, "https://other.s3.amazonaws.com/my-app/x.dump", false},
+		{s3, "https://example.com/my-app/x.dump", false},
+		{s3, "http://b.s3.amazonaws.com/my-app/x.dump", false},
+		{"https://example.com/a/x.zip", "https://EXAMPLE.com/token/x.zip", true},
+		{"https://example.com/a/x.zip", "https://example.org/a/x.zip", false},
+	} {
+		old, err := parseLink(tt.old)
+		link, err2 := parseLink(tt.new)
+		if err != nil || err2 != nil {
+			t.Fatal(err, err2)
+		}
+		if got := link.mayReplace(old) == nil; got != tt.want {
+			t.Errorf("%s for %s: %v, want %v", tt.new, tt.old, got, tt.want)
+		}
+	}
+}
+
+func TestProgressWithoutASiteIsNotUsed(t *testing.T) {
+	t.Parallel()
+	l, err := parseLink("https://b.s3.amazonaws.com/my-app/x.dump")
+	if err != nil {
+		t.Fatal(err)
+	}
+	j := &job{link: &linkSource{link: l}, screen: &screen{out: &safeBuffer{}}, dest: filepath.Join(t.TempDir(), "x.dump")}
+	part, err := os.Create(j.partPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer part.Close()
+	part.Truncate(100)
+	remote := remoteFile{Size: 100, ETag: `"a-2"`, ranges: true}
+	for site, want := range map[string]bool{"": false, "https://example.com": false, "s3:b": true} {
+		state := fmt.Sprintf(`{"size":100,"etag":"\"a-2\"","site":%q,"key":"my-app/x.dump","todo":[[50,100]]}`, site)
+		os.WriteFile(j.statePath(), []byte(state), 0o600)
+		if got := j.loadPieces(remote, part) != nil; got != want {
+			t.Errorf("site %q: resumed %v, want %v", site, got, want)
+		}
 	}
 }
 

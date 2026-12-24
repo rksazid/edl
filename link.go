@@ -18,7 +18,7 @@ type fileLink struct {
 	raw       string
 	key       string    // path on the server; on S3, the object key inside the bucket
 	fileName  string    // last part of the key, safe to use as a local file name; may be empty
-	site      string    // who serves it: the scheme and host, or "s3" for S3 itself
+	site      string    // who serves it: the scheme and host, or "s3:" and the bucket
 	onS3      bool      // served by S3 itself, over https
 	expiresAt time.Time // zero when the link does not say
 }
@@ -32,11 +32,12 @@ func parseLink(raw string) (fileLink, error) {
 	l := fileLink{raw: raw, key: strings.TrimPrefix(u.Path, "/"), site: u.Scheme + "://" + strings.ToLower(u.Host), expiresAt: linkExpiry(u.Query())}
 	// Path-style S3 links carry the bucket as the first path segment.
 	if m := s3Host.FindStringSubmatch(u.Hostname()); m != nil {
-		if u.Scheme == "https" {
-			l.onS3, l.site = true, "s3"
+		bucket := strings.TrimSuffix(m[1], ".")
+		if bucket == "" {
+			bucket, l.key, _ = strings.Cut(l.key, "/")
 		}
-		if m[1] == "" {
-			_, l.key, _ = strings.Cut(l.key, "/")
+		if u.Scheme == "https" {
+			l.onS3, l.site = true, "s3:"+bucket
 		}
 	}
 	if l.key == "" {
@@ -119,11 +120,17 @@ func (l fileLink) localName(disposition string, final *url.URL) string {
 	return "download"
 }
 
-// mayReplace reports whether a new link can be for the same file. Outside S3
-// the path may hold a token, so there the name is enough. The size and version
-// are always compared before any data is used.
-func (l fileLink) mayReplace(old fileLink) bool {
-	return l.key == old.key || !old.onS3 && l.fileName == old.fileName
+// mayReplace returns an error when a new link cannot be for the same file.
+// Outside S3 the path may hold a token, so there the name is enough. The size
+// and version are always compared too, but another site could copy those.
+func (l fileLink) mayReplace(old fileLink) error {
+	if l.key != old.key && (old.onS3 || l.fileName != old.fileName) {
+		return fmt.Errorf("that link is for a different file (%s)", l.fileName)
+	}
+	if l.site != old.site {
+		return errors.New("that link is for a different site, so it cannot continue this download")
+	}
+	return nil
 }
 
 // These patterns are strict on purpose: both values end up in a command that

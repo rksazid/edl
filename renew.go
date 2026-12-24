@@ -241,8 +241,8 @@ func (s *linkSource) replace(ctx context.Context, gen int) error {
 			continue
 		}
 		link, err := parseLink(raw)
-		if err == nil && !link.mayReplace(old) {
-			err = fmt.Errorf("that link is for a different file (%s)", link.fileName)
+		if err == nil {
+			err = link.mayReplace(old)
 		}
 		if err != nil {
 			s.say("%s.", err)
