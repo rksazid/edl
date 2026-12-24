@@ -17,7 +17,8 @@ This puts one file in `~/.local/bin`, without `sudo`. If that folder is not on
 your `PATH`, the installer prints the line to add.
 
 This tool used to be called `bdl`. To remove the old one, run
-`rm ~/.local/bin/bdl`. `edl` can continue its unfinished downloads.
+`rm ~/.local/bin/bdl`. `edl` can continue its unfinished
+S3 downloads.
 
 ## Use
 
@@ -46,8 +47,8 @@ can read it, until you change its permissions.
 | `--app NAME` | Heroku backups: app to ask for a new link (default: read from the link) |
 | `--no-heroku` | Heroku backups: never use the Heroku CLI |
 
-**Interrupted?** Run `edl` again with a link to the same file. It continues
-where it stopped, if the server can send parts of a file.
+**Interrupted?** Run `edl` again with a link to the same file on the same site.
+It continues where it stopped, if the server can send parts of a file.
 
 ## Which links work
 

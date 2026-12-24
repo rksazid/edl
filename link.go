@@ -18,6 +18,7 @@ type fileLink struct {
 	raw       string
 	key       string    // path on the server; on S3, the object key inside the bucket
 	fileName  string    // last part of the key, safe to use as a local file name; may be empty
+	site      string    // who serves it: the scheme and host, or "s3" for S3 itself
 	onS3      bool      // served by S3 itself, over https
 	expiresAt time.Time // zero when the link does not say
 }
@@ -28,10 +29,12 @@ func parseLink(raw string) (fileLink, error) {
 	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
 		return fileLink{}, errors.New("that is not a download link (it should start with https://)")
 	}
-	l := fileLink{raw: raw, key: strings.TrimPrefix(u.Path, "/"), expiresAt: linkExpiry(u.Query())}
+	l := fileLink{raw: raw, key: strings.TrimPrefix(u.Path, "/"), site: u.Scheme + "://" + strings.ToLower(u.Host), expiresAt: linkExpiry(u.Query())}
 	// Path-style S3 links carry the bucket as the first path segment.
 	if m := s3Host.FindStringSubmatch(u.Hostname()); m != nil {
-		l.onS3 = u.Scheme == "https"
+		if u.Scheme == "https" {
+			l.onS3, l.site = true, "s3"
+		}
 		if m[1] == "" {
 			_, l.key, _ = strings.Cut(l.key, "/")
 		}
@@ -88,11 +91,15 @@ func linkExpiry(q url.Values) time.Time {
 // localName picks a name for the file: what the server calls it, or else the
 // name in the link, or in the address the link leads to.
 func (l fileLink) localName(disposition string, final *url.URL) string {
-	if _, params, err := mime.ParseMediaType(disposition); err == nil && safeName(params["filename"]) {
+	// A name from the server must not pass for the saved progress of another file.
+	usable := func(name string) bool {
+		return safeName(name) && !strings.HasSuffix(name, ".part") && !strings.Contains(name, ".part.json")
+	}
+	if _, params, err := mime.ParseMediaType(disposition); err == nil && usable(params["filename"]) {
 		return params["filename"]
 	}
 	end := path.Base(final.Path)
-	if !safeName(end) {
+	if !usable(end) {
 		end = ""
 	}
 	for _, name := range []string{l.fileName, end} {

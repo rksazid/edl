@@ -378,6 +378,7 @@ func TestFileNames(t *testing.T) {
 		{"/files/a.zip", `attachment; filename="../../.zshrc"`, "a.zip"},
 		{"/files/a.zip", `attachment; filename="..\\..\\evil.zip"`, "a.zip"},
 		{"/files/a.zip", `attachment; filename=".."`, "a.zip"},
+		{"/files/a.zip", `attachment; filename="b.zip.part.json"`, "a.zip"}, // would pass for saved progress
 		{"/files/a.zip", "attachment; filename*=UTF-8''x%1B%5B2J.zip", "a.zip"},
 	} {
 		t.Run(tt.want+" "+tt.disposition, func(t *testing.T) {
@@ -540,5 +541,72 @@ func TestWrongNewLinkKeepsTheProgress(t *testing.T) {
 	assertDownloaded(t, j, s.data)
 	if !strings.Contains(log.String(), "Resuming") {
 		t.Errorf("the progress was lost:\n%s", log)
+	}
+}
+
+// A partial file from one site must not end up inside a download from another.
+func TestResumeOnlyFromTheSameSite(t *testing.T) {
+	t.Parallel()
+	etag := func(_ int, w http.ResponseWriter, _ *http.Request) bool { w.Header().Set("ETag", `"a"`); return false }
+	bad := newWebServer(t, 4<<20)
+	clear(bad.data)
+	bad.rate, bad.first = 1<<20, etag
+	dir := t.TempDir()
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	j, _ := testJob(t, bad.link(), dir)
+	if err := j.run(ctx); err == nil {
+		t.Fatal("expected it to stop")
+	}
+	if _, err := os.Stat(j.statePath()); err != nil {
+		t.Fatal(err)
+	}
+	good := newWebServer(t, 4<<20)
+	good.first = etag
+	j, _ = testJob(t, good.link(), dir)
+	if err := j.run(testContext(t)); err != nil {
+		t.Fatal(err)
+	}
+	assertDownloaded(t, j, good.data)
+}
+
+func TestServerThatSendsMoreThanItSaid(t *testing.T) {
+	t.Parallel()
+	s := newWebServer(t, 1<<20)
+	s.first = func(n int, w http.ResponseWriter, _ *http.Request) bool {
+		if n == 0 {
+			w.Header().Set("Content-Length", "1000")
+			w.Write(make([]byte, 1000))
+			return true
+		}
+		for range 64 { // no Content-Length this time, and far more data
+			w.Write(make([]byte, 32<<10))
+			w.(http.Flusher).Flush()
+		}
+		return true
+	}
+	j, _ := testJob(t, s.link(), t.TempDir())
+	if err := j.run(testContext(t)); !errors.Is(err, errChanged) {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestForceDoesNotCoverANameTheServerChose(t *testing.T) {
+	s := newWebServer(t, 1000)
+	s.first = func(_ int, w http.ResponseWriter, _ *http.Request) bool {
+		w.Header().Set("Content-Disposition", `attachment; filename="notes.txt"`)
+		return false
+	}
+	dir := t.TempDir()
+	notes := filepath.Join(dir, "notes.txt")
+	os.WriteFile(notes, []byte("mine"), 0o600)
+	if code, _ := runCLI(t, s.link(), "--force", "-o", dir); code == 0 {
+		t.Error("it did not refuse")
+	}
+	if got, _ := os.ReadFile(notes); string(got) != "mine" {
+		t.Error("the server replaced a file of its choice")
+	}
+	if code, log := runCLI(t, s.link(), "--force", "-o", notes); code != 0 {
+		t.Errorf("refused the name the person gave\n%s", log)
 	}
 }

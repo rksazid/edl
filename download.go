@@ -25,6 +25,7 @@ import (
 // resumeFile sits next to the partial download and says what is missing.
 type resumeFile struct {
 	remoteFile
+	Site string     `json:"site"`
 	Key  string     `json:"key"`
 	Todo [][2]int64 `json:"todo"`
 }
@@ -37,7 +38,7 @@ type job struct {
 	dest   string // final path; worked out from output when empty
 	sha256 string // expected checksum in lower-case hex, if known
 	force  bool
-	key    string // of the link that the download started with
+	first  fileLink // the link that the download started with
 }
 
 func (j *job) partPath() string  { return j.dest + ".part" }
@@ -54,10 +55,15 @@ func (j *job) run(ctx context.Context) error {
 	}
 	e.remote = remote
 	link, _ := j.link.current()
-	j.key = link.key
+	j.first = link
 	if j.dest == "" {
 		if j.dest, err = destination(j.output, remote.name); err != nil {
 			return err
+		}
+		// --force is for a file the person knows about, not one the server picks.
+		chosen, _ := filepath.Abs(j.output)
+		if _, err := os.Stat(j.dest); err == nil && j.force && chosen != j.dest && remote.name != link.fileName {
+			return fmt.Errorf("%s already exists, and the server chose that name (use -o with a file name to replace it)", j.dest)
 		}
 	}
 
@@ -195,7 +201,7 @@ func (j *job) saveState(e *engine, part *os.File, remote remoteFile) error {
 	if err := part.Sync(); err != nil {
 		return err
 	}
-	data, err := json.Marshal(resumeFile{remoteFile: remote, Key: j.key, Todo: todo})
+	data, err := json.Marshal(resumeFile{remoteFile: remote, Site: j.first.site, Key: j.first.key, Todo: todo})
 	if err != nil {
 		return err
 	}
@@ -217,8 +223,10 @@ func (j *job) loadPieces(remote remoteFile, part *os.File) []*piece {
 	readErr := json.Unmarshal(data, &r)
 	link, _ := j.link.current()
 	now := http.Header{"Etag": {remote.ETag}, "Last-Modified": {remote.Modified}}
-	// Without a version to compare, the link has to be for the same path.
-	sameLink := r.Key == link.key || !link.onS3 && remote.ETag+remote.Modified != ""
+	// Another site could copy the version, so the site must be the same. Without
+	// a version to compare, the path must be too. Older files name no site.
+	sameSite := r.Site == link.site || r.Site == "" && link.onS3
+	sameLink := sameSite && (r.Key == link.key || !link.onS3 && remote.ETag+remote.Modified != "")
 	if readErr != nil || statErr != nil || info.Size() != remote.Size ||
 		!r.sameVersion(remote.Size, now, link.onS3) || !sameLink {
 		j.screen.say("The partial download is from a different file, so starting over.")
@@ -344,6 +352,9 @@ func (e *engine) fetchWhole(ctx context.Context, out *os.File) (gen int, err err
 		n, readErr := resp.Body.Read(buf)
 		watchdog.Reset(e.opt.stall)
 		if n > 0 {
+			if e.remote.Size >= 0 && pos+int64(n) > e.remote.Size {
+				return gen, errChanged
+			}
 			if _, err := out.WriteAt(buf[:n], pos); err != nil {
 				return gen, diskError{err}
 			}

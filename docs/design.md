@@ -53,13 +53,15 @@ need a login, creating or restoring backups.
   may give one file different ETags, so outside S3 the same `Last-Modified` also
   counts.
 - `<file>.part` holds the data and `<file>.part.json` lists what is missing.
-  Resuming makes the same comparison. Progress is kept when it fails, because
+  Resuming makes the same comparison, and needs the same site, because another
+  site could copy the version. Progress is kept when it fails, because
   the new link may have been the wrong one.
 - A server that cannot send parts gets one connection. If that fails, the
   download starts over.
 
 **Safety**
 - The file name comes from the server or the link. A name that would leave the
-  folder, be hidden or contain control characters is not used.
+  folder, be hidden or contain control characters is not used. `--force` does
+  not replace a file whose name only the server chose.
 - The app name and backup path come from a pasted link and end up in a command
   on a Heroku dyno, so both must match strict patterns.
