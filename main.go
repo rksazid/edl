@@ -25,6 +25,7 @@ const usage = `edl, the easy downloader: gets files from any http or https link,
 Usage:
   edl                  asks for the link, so you do not need quotes
   edl "<link>"         put the link in quotes: it contains & characters
+  edl --ui             opens edl in your browser, with every option below
 
 Options:
   -o, --output PATH    file or folder to save to (default: ~/Downloads)
@@ -49,20 +50,72 @@ func main() {
 	os.Exit(run(ctx, os.Args[1:], os.Stdin, os.Stdout))
 }
 
-func run(ctx context.Context, args []string, in *os.File, out *os.File) int {
+// request is one download, as asked for on the command line or in the page.
+type request struct {
+	Link        string `json:"link"`
+	Output      string `json:"output"`      // file or folder, empty for the usual place
+	Connections int    `json:"connections"` // exactly this many, or 0 to let edl choose
+	SHA256      string `json:"sha256"`
+	Force       bool   `json:"force"`
+	App         string `json:"app"`
+	NoHeroku    bool   `json:"noHeroku"`
+}
+
+// check looks at everything except the link.
+func (r *request) check() error {
+	if r.Connections < 0 || r.Connections > 64 {
+		return errors.New("--connections must be between 1 and 64")
+	}
+	r.SHA256 = strings.ToLower(strings.TrimSpace(r.SHA256))
+	if r.SHA256 != "" && !sha256Hex.MatchString(r.SHA256) {
+		return errors.New("--sha256 needs 64 characters, 0-9 and a-f")
+	}
+	if r.App != "" && !appName.MatchString(r.App) {
+		return fmt.Errorf("%q is not a Heroku app name", r.App)
+	}
+	return nil
+}
+
+// job makes the download for a request. person is asked for a new link when
+// nothing else can get one, and may be nil.
+func (r request) job(scr display, person renewer) (*job, error) {
+	link, err := parseLink(r.Link)
+	if err != nil {
+		return nil, err
+	}
 	opt := defaultOptions()
-	var output, app, checksum string
-	var noHeroku, force, showVersion bool
+	if r.Connections > 0 {
+		opt.connections, opt.maxConnections = r.Connections, r.Connections // exactly what was asked for
+	}
+	src := &linkSource{link: link, say: scr.say}
+	app := r.App
+	if app == "" {
+		app = link.herokuApp()
+	}
+	if !r.NoHeroku && (app != "" || link.onS3 && strings.HasSuffix(link.key, ".dump")) {
+		src.renewers = append(src.renewers, herokuRenewer{app: app, key: link.key, say: scr.say})
+	}
+	if person != nil {
+		src.renewers = append(src.renewers, person)
+	}
+	return &job{opt: opt, link: src, screen: scr, output: r.Output, sha256: r.SHA256, force: r.Force}, nil
+}
+
+func run(ctx context.Context, args []string, in *os.File, out *os.File) int {
+	var r request
+	connections := defaultOptions().connections
+	var showVersion, inBrowser bool
 	flags := flag.NewFlagSet("edl", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	flags.StringVar(&output, "o", "", "")
-	flags.StringVar(&output, "output", "", "")
-	flags.IntVar(&opt.connections, "c", opt.connections, "")
-	flags.IntVar(&opt.connections, "connections", opt.connections, "")
-	flags.StringVar(&checksum, "sha256", "", "")
-	flags.StringVar(&app, "app", "", "")
-	flags.BoolVar(&noHeroku, "no-heroku", false, "")
-	flags.BoolVar(&force, "force", false, "")
+	flags.StringVar(&r.Output, "o", "", "")
+	flags.StringVar(&r.Output, "output", "", "")
+	flags.IntVar(&connections, "c", connections, "")
+	flags.IntVar(&connections, "connections", connections, "")
+	flags.StringVar(&r.SHA256, "sha256", "", "")
+	flags.StringVar(&r.App, "app", "", "")
+	flags.BoolVar(&r.NoHeroku, "no-heroku", false, "")
+	flags.BoolVar(&r.Force, "force", false, "")
+	flags.BoolVar(&inBrowser, "ui", false, "")
 	flags.BoolVar(&showVersion, "version", false, "")
 
 	fail := func(format string, a ...any) int {
@@ -91,25 +144,27 @@ func run(ctx context.Context, args []string, in *os.File, out *os.File) int {
 	if len(links) > 1 {
 		return fail("one link at a time, please (see edl --help)")
 	}
-	if opt.connections < 1 || opt.connections > 64 {
+	if connections < 1 {
 		return fail("--connections must be between 1 and 64")
 	}
 	flags.Visit(func(f *flag.Flag) {
 		if f.Name == "c" || f.Name == "connections" {
-			opt.maxConnections = opt.connections // exactly what was asked for
+			r.Connections = connections
 		}
 	})
-	checksum = strings.ToLower(strings.TrimSpace(checksum))
-	if checksum != "" && !sha256Hex.MatchString(checksum) {
-		return fail("--sha256 needs 64 characters, 0-9 and a-f")
+	if err := r.check(); err != nil {
+		return fail("%v", err)
 	}
-	if app != "" && !appName.MatchString(app) {
-		return fail("%q is not a Heroku app name", app)
+	if len(links) == 1 {
+		r.Link = links[0]
+	}
+	if inBrowser {
+		return servePage(ctx, r, out)
 	}
 
 	scr := &screen{out: out, fancy: isTerminal(out)}
 	lines := &lineReader{src: in}
-	if len(links) == 0 {
+	if r.Link == "" {
 		done := scr.ask("Paste the download link: ")
 		line, err := lines.next(ctx)
 		done()
@@ -117,25 +172,16 @@ func run(ctx context.Context, args []string, in *os.File, out *os.File) int {
 			fmt.Fprintln(out)
 			return fail("no link given (see edl --help)")
 		}
-		links = append(links, line)
+		r.Link = line
 	}
-	link, err := parseLink(links[0])
+	var person renewer
+	if isTerminal(in) {
+		person = promptRenewer{lines: lines, ask: scr.ask}
+	}
+	j, err := r.job(scr, person)
 	if err != nil {
 		return fail("%v", err)
 	}
-
-	src := &linkSource{link: link, say: scr.say}
-	if app == "" {
-		app = link.herokuApp()
-	}
-	if !noHeroku && (app != "" || link.onS3 && strings.HasSuffix(link.key, ".dump")) {
-		src.renewers = append(src.renewers, herokuRenewer{app: app, key: link.key, say: scr.say})
-	}
-	if isTerminal(in) {
-		src.renewers = append(src.renewers, promptRenewer{lines: lines, ask: scr.ask})
-	}
-
-	j := &job{opt: opt, link: src, screen: scr, output: output, sha256: checksum, force: force}
 	err = j.run(ctx)
 	if err == nil {
 		return 0
@@ -143,30 +189,28 @@ func run(ctx context.Context, args []string, in *os.File, out *os.File) int {
 	scr.mu.Lock()
 	scr.clear()
 	scr.mu.Unlock()
-	partial := ""
-	if _, statErr := os.Stat(j.statePath()); j.dest != "" && statErr == nil {
-		partial = " Progress is saved: run edl again with a link to the same file to continue."
-	}
-	switch {
-	case ctx.Err() != nil:
-		fmt.Fprintln(os.Stderr, "edl: stopped."+partial)
+	if ctx.Err() != nil {
+		fmt.Fprintln(os.Stderr, "edl: "+j.failure(err, true, "run edl again"))
 		return 130
-	case errors.Is(err, errNoNewLink):
-		return fail("the server refused the link. It may have expired, or need a login.%s", partial)
 	}
-	return fail("%v.%s", err, partial)
+	return fail("%s", j.failure(err, false, "run edl again"))
 }
 
 var sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
+// usualFolder is where files go when nobody says where.
+func usualFolder() string {
+	if home, err := os.UserHomeDir(); err == nil {
+		if info, err := os.Stat(filepath.Join(home, "Downloads")); err == nil && info.IsDir() {
+			return filepath.Join(home, "Downloads")
+		}
+	}
+	return "."
+}
+
 func destination(output, name string) (string, error) {
 	if output == "" {
-		output = "."
-		if home, err := os.UserHomeDir(); err == nil {
-			if info, err := os.Stat(filepath.Join(home, "Downloads")); err == nil && info.IsDir() {
-				output = filepath.Join(home, "Downloads")
-			}
-		}
+		output = usualFolder()
 	}
 	info, err := os.Stat(output)
 	if (err == nil && info.IsDir()) || strings.HasSuffix(output, "/") {

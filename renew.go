@@ -246,8 +246,9 @@ func (s *linkSource) replace(ctx context.Context, gen int) error {
 		}
 		if err != nil {
 			s.say("%s.", err)
-			if _, person := s.renewers[i].(promptRenewer); person {
-				i-- // let them try again
+			switch s.renewers[i].(type) {
+			case promptRenewer, *pageDownload:
+				i-- // let the person try again
 			}
 			continue
 		}

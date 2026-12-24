@@ -33,7 +33,7 @@ type resumeFile struct {
 type job struct {
 	opt    options
 	link   *linkSource
-	screen *screen
+	screen display
 	output string // file or folder to save to, empty for the usual place
 	dest   string // final path; worked out from output when empty
 	sha256 string // expected checksum in lower-case hex, if known
@@ -95,11 +95,7 @@ func (j *job) run(ctx context.Context) error {
 		return err
 	}
 
-	size := "size unknown"
-	if remote.Size > 0 {
-		size = bytesText(remote.Size)
-	}
-	j.screen.say("%s   %s", filepath.Base(j.dest), size)
+	j.screen.file(j.dest, remote.Size)
 	if ext := strings.ToLower(filepath.Ext(j.dest)); remote.webPage && ext != ".html" && ext != ".htm" {
 		j.screen.say("Warning: the server sent a web page, not a file. The link may need a login.")
 	}
@@ -150,6 +146,22 @@ func (j *job) run(ctx context.Context) error {
 	return nil
 }
 
+// failure says in words why the download did not finish. again is how to
+// continue it: "run edl again" on the command line.
+func (j *job) failure(err error, stopped bool, again string) string {
+	partial := ""
+	if _, statErr := os.Stat(j.statePath()); j.dest != "" && statErr == nil {
+		partial = " Progress is saved: " + again + " with a link to the same file to continue."
+	}
+	switch {
+	case stopped:
+		return "stopped." + partial
+	case errors.Is(err, errNoNewLink):
+		return "the server refused the link. It may have expired, or need a login." + partial
+	}
+	return fmt.Sprintf("%v.%s", err, partial)
+}
+
 // existing decides what to do about a file that is already there.
 func (j *job) existing(info os.FileInfo, remote remoteFile) error {
 	if info.Size() != remote.Size {
@@ -180,8 +192,8 @@ func (j *job) watch(e *engine, part *os.File, remote remoteFile) (stop func()) {
 		for {
 			select {
 			case <-draw.C:
-				left, speed, open, _ := e.status()
-				j.screen.progress(remote.Size, left, speed, open)
+				left, speed, open, todo := e.status()
+				j.screen.progress(remote.Size, left, speed, open, todo)
 			case <-save.C:
 				if remote.ranges {
 					_ = j.saveState(e, part, remote) // tried again shortly, and on exit

@@ -1,0 +1,428 @@
+:root {
+  --ground: #e9eeec;
+  --surface: #ffffff;
+  --field: #ffffff;
+  --ink: #14262b;
+  --quiet: #566a6e;
+  --line: #cfd8d5;
+  --arrived: #0b7a75;
+  --on-arrived: #ffffff;
+  --missing: #dde5e2;
+  --head: #f2b705;
+  --problem: #a12f24;
+  --problem-ground: #fbecea;
+  --asking-ground: #fff6d6;
+  --asking-line: #e6cf7c;
+  --shadow: 0 1px 2px rgb(20 38 43 / 0.06), 0 18px 48px -12px rgb(20 38 43 / 0.22);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #0e181b;
+    --surface: #162428;
+    --field: #101c1f;
+    --ink: #e6eeec;
+    --quiet: #93a7aa;
+    --line: #2a3d41;
+    --arrived: #23a99b;
+    --on-arrived: #06201d;
+    --missing: #0e181b;
+    --head: #ffd23f;
+    --problem: #ff9d91;
+    --problem-ground: #3a1a17;
+    --asking-ground: #2f2a12;
+    --asking-line: #6b5a14;
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 18px 48px -12px rgb(0 0 0 / 0.6);
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  padding: 7vh 20px 40px;
+  background: var(--ground);
+  color: var(--ink);
+  font: 15px/1.5 "Avenir Next", Avenir, Ubuntu, Cantarell, "Noto Sans", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+
+.window {
+  max-width: 620px;
+  margin: 0 auto;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+.title {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 11px 20px;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+
+.title img {
+  display: block;
+}
+
+.title .name {
+  font-weight: 700;
+}
+
+.title .about,
+.title .version {
+  color: var(--quiet);
+}
+
+.title .version {
+  margin-left: auto;
+}
+
+.body {
+  display: grid;
+  gap: 20px;
+  padding: 28px;
+}
+
+h1,
+p,
+ul,
+fieldset {
+  margin: 0;
+  padding: 0;
+}
+
+/* The form */
+
+.field {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  min-width: 0;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+}
+
+label,
+legend {
+  font-weight: 600;
+}
+
+label.lead {
+  font-size: 24px;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  margin-bottom: 4px;
+}
+
+.hint {
+  color: var(--quiet);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+input[type="text"],
+input[type="number"],
+textarea {
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--field);
+  color: inherit;
+  font: inherit;
+}
+
+textarea {
+  display: block;
+  resize: none;
+  word-break: break-all;
+}
+
+::placeholder {
+  color: var(--quiet);
+  opacity: 0.8;
+}
+
+input:focus-visible,
+textarea:focus-visible,
+button:focus-visible {
+  outline: 2px solid var(--arrived);
+  outline-offset: 2px;
+}
+
+.tick {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-weight: 400;
+}
+
+.tick input {
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  accent-color: var(--arrived);
+}
+
+fieldset {
+  display: grid;
+  gap: 14px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+}
+
+legend {
+  float: left; /* inside the fieldset, so that the line sits above it */
+  width: 100%;
+  padding: 0;
+}
+
+legend + * {
+  clear: both;
+}
+
+fieldset label:not(.tick) {
+  font-weight: 400;
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+button {
+  padding: 9px 18px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button.main {
+  border-color: var(--arrived);
+  background: var(--arrived);
+  color: var(--on-arrived);
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.problem {
+  padding: 11px 14px;
+  border-radius: 8px;
+  background: var(--problem-ground);
+  color: var(--problem);
+  overflow-wrap: anywhere;
+}
+
+.problem.calm {
+  background: var(--missing);
+  color: inherit;
+}
+
+/* A download */
+
+.file {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+}
+
+.file h1,
+#lost h1 {
+  font-size: 24px;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+#percent {
+  margin-left: auto;
+  font-size: 24px;
+  line-height: 1.25;
+  font-weight: 600;
+  color: var(--arrived);
+}
+
+.where {
+  margin-top: -16px;
+  color: var(--quiet);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+/* The file from its first byte to its last. What has arrived is filled in, and
+   each missing part is a gap that closes from the left. */
+.map {
+  position: relative;
+  height: 60px;
+  border-radius: 10px;
+  background: var(--arrived);
+  overflow: hidden;
+}
+
+.map i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 1px;
+  background: var(--missing);
+  transition: left 0.4s linear, width 0.4s linear;
+}
+
+.map i::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 2px;
+  background: var(--head);
+  box-shadow: 0 0 8px 1px color-mix(in srgb, var(--head) 40%, transparent);
+  opacity: 0;
+  transition: opacity 0.5s;
+}
+
+.map i.live::before {
+  opacity: 1;
+}
+
+.map.unknown {
+  background: linear-gradient(90deg, var(--missing) 35%, var(--arrived) 50%, var(--missing) 65%) 0 0 / 300% 100%;
+  animation: looking 1.8s linear infinite;
+}
+
+.map.halted {
+  background: var(--quiet);
+}
+
+.map.done::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 40%, rgb(255 255 255 / 0.45) 50%, transparent 60%) 0 0 / 300% 100%;
+  animation: looking 0.9s ease-out 1 reverse both;
+}
+
+@keyframes looking {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+
+.status {
+  margin-top: -6px;
+  min-height: 1.5em;
+}
+
+.renew {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--asking-line);
+  border-radius: 10px;
+  background: var(--asking-ground);
+}
+
+.renew .row {
+  display: flex;
+  gap: 10px;
+}
+
+.messages {
+  max-height: 9em;
+  overflow: auto;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  list-style: none;
+  color: var(--quiet);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.messages:empty {
+  display: none;
+}
+
+.messages li + li {
+  margin-top: 3px;
+}
+
+#lost p {
+  color: var(--quiet);
+}
+
+@media (max-width: 560px) {
+  body {
+    padding: 0;
+    background: var(--surface);
+  }
+
+  .window {
+    min-height: 100vh;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .body {
+    padding: 22px 18px;
+  }
+
+  .pair {
+    grid-template-columns: 1fr;
+  }
+
+  .renew .row {
+    flex-direction: column;
+  }
+
+  .actions button {
+    flex: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .map i,
+  .map i::before {
+    transition: none;
+  }
+
+  .map.unknown,
+  .map.done::after {
+    animation: none;
+  }
+
+  .map.unknown {
+    background: var(--missing);
+  }
+}
