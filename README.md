@@ -122,3 +122,7 @@ go test -race ./...
 
 To release, push a tag such as `v0.2.0`. GitHub Actions tests, builds and
 publishes it.
+
+## License
+
+[MIT](LICENSE)
