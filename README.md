@@ -115,6 +115,10 @@ rm ~/.local/bin/edl
 Go, standard library only. The page for `edl --ui` is in `page/`, as plain HTML,
 CSS and JavaScript, and is built into the program.
 
+- [Architecture](docs/architecture.md): the parts and how they fit together
+- [Flows](docs/flows.md): a download step by step, in diagrams
+- [Design](docs/design.md): the reasons behind the choices
+
 ```sh
 go test -race ./...
 ./build.sh dev      # builds all four targets into dist/
