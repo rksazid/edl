@@ -98,7 +98,7 @@ var progressName = regexp.MustCompile(`(?i)\.part($|\.json)`)
 func (l fileLink) localName(disposition string, final *url.URL) string {
 	// A name from the server must not pass for the saved progress of another file.
 	usable := func(name string) bool {
-		return safeName(name) && !progressName.MatchString(name)
+		return safeName(name) && allowedName(name) && !progressName.MatchString(name)
 	}
 	if _, params, err := mime.ParseMediaType(disposition); err == nil && usable(params["filename"]) {
 		return params["filename"]
@@ -107,12 +107,16 @@ func (l fileLink) localName(disposition string, final *url.URL) string {
 	if !usable(end) {
 		end = ""
 	}
-	for _, name := range []string{l.fileName, end} {
+	own := l.fileName
+	if !allowedName(own) {
+		own = ""
+	}
+	for _, name := range []string{own, end} {
 		if path.Ext(name) != "" {
 			return name
 		}
 	}
-	for _, name := range []string{l.fileName, end} {
+	for _, name := range []string{own, end} {
 		if name != "" {
 			return name
 		}

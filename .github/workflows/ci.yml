@@ -29,3 +29,34 @@ jobs:
           echo damaged | tee -a dist/edl-* > /dev/null
           ! EDL_BASE_URL="file://$PWD/dist" EDL_INSTALL_DIR="$RUNNER_TEMP/bad" sh install.sh
           test ! -e "$RUNNER_TEMP/bad/edl"
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache: false
+      - run: go vet ./...
+      - run: go test -race -timeout 120s ./...
+      - name: program
+        run: |
+          ./build.sh v0.0.0-ci
+          dist/edl-windows-amd64.exe --version | grep v0.0.0-ci
+          dist/edl-windows-amd64.exe -o "$RUNNER_TEMP/license.txt" https://raw.githubusercontent.com/rksazid/edl/main/LICENSE
+          grep "MIT License" "$RUNNER_TEMP/license.txt"
+      - name: double click
+        shell: pwsh
+        run: |
+          $edl = Start-Process dist/edl-windows-amd64.exe -PassThru
+          for ($i = 0; $i -lt 30 -and -not $port; $i++) {
+            Start-Sleep 1
+            $port = (Get-NetTCPConnection -State Listen -OwningProcess $edl.Id -ErrorAction SilentlyContinue).LocalPort
+          }
+          if (-not $port) { throw "edl did not open its page" }
+          if ((Invoke-WebRequest "http://127.0.0.1:$port/").Content -notmatch "<title>edl</title>") { throw "wrong page" }
+          Stop-Process $edl

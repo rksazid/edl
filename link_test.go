@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net/url"
 	"testing"
 	"time"
 )
@@ -39,6 +40,15 @@ func TestParseLink(t *testing.T) {
 			t.Errorf("accepted %q as %+v", bad, l)
 		}
 	}
+}
+
+func mustURL(t *testing.T, raw string) *url.URL {
+	t.Helper()
+	u, err := url.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u
 }
 
 func TestAppComesOnlyFromRealS3Links(t *testing.T) {

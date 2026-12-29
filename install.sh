@@ -17,7 +17,7 @@ main() {
   case "$(uname -s)" in
     Darwin) os=darwin ;;
     Linux) os=linux ;;
-    *) fail "only macOS and Linux are supported" ;;
+    *) fail "this installer is for macOS and Linux. For Windows, download edl from $repo/releases/latest" ;;
   esac
   case "$(uname -m)" in
     arm64 | aarch64) arch=arm64 ;;

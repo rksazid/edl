@@ -11,8 +11,8 @@ time, so after a minute they lose them one by one.
 
 **Goals:** any direct `http` or `https` link; fast; finish whenever the server
 makes that possible; stay fast after a link expires; resume; one-line install on
-macOS and Linux; nothing else to install.
-**Not goals:** Windows, a desktop app to install, several downloads at once,
+macOS and Linux, one file to double-click on Windows; nothing else to install.
+**Not goals:** a desktop app to install, several downloads at once,
 torrents, video sites, pages that need a login, creating or restoring backups.
 
 ## Approaches considered
@@ -69,6 +69,19 @@ torrents, video sites, pages that need a login, creating or restoring backups.
   not replace a file whose name only the server chose.
 - The app name and backup path come from a pasted link and end up in a command
   on a Heroku dyno, so both must match strict patterns.
+
+## On Windows
+
+- A double-click opens the page, as `--ui` does. A window that asks for a link
+  would close with the download, before anybody can read how it went.
+- Windows does not rename open files, so the file is closed just before it gets
+  its final name.
+- Files with gaps must be marked as such. Otherwise the first write near the end
+  waits until Windows has filled everything before it with zeros.
+- Names that Windows gives a special meaning, such as `NUL` or `a:b`, are not
+  used.
+- Files have no owner-only permissions there. They are as private as the folder
+  they are in, and the folders of a user are private.
 
 ## In the browser (`edl --ui`)
 

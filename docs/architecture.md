@@ -84,6 +84,7 @@ flowchart TB
 | `download.go` | One download from start to finish: destination, saved progress, checks, final name. Also the transfer for servers that cannot send parts | `job.run` |
 | `ui.go` | Messages and the progress line in the terminal | `screen` |
 | `page.go` | Serves the page and its small API, and runs one download at a time | `servePage`, `page.ServeHTTP` |
+| `system_unix.go`, `system_windows.go` | The same functions for each system: locking, free space, renaming, opening the browser | `lockFile` |
 | `page/` | The page itself, built into the program with `go:embed` | `app.js` |
 
 ## Main types
@@ -220,7 +221,7 @@ harmless, because the bytes are equal.
 | `<file>.part.json.tmp` | The next `.part.json`, renamed when it is written completely | At once |
 | `edl-*/open.html` in the temporary folder | Sends the browser to the page. Only with `--ui` | When `edl` quits |
 
-Only the owner can read these files. A lock on `<file>.part` stops a second `edl`
+Only the owner can read these files. On Windows, that depends on the folder. A lock on `<file>.part` stops a second `edl`
 from downloading the same file.
 
 `<file>.part.json` looks like this:
@@ -309,8 +310,8 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    push["Push to main,<br/>or pull request"] --> ci["ci.yml on Linux and macOS<br/>gofmt, vet, tests,<br/>build and try the installer"]
-    tag["Push a tag v*"] --> rel["release.yml<br/>tests"] --> build["build.sh<br/>macOS and Linux,<br/>arm64 and amd64"] --> gh["GitHub release<br/>4 programs and checksums.txt"]
+    push["Push to main,<br/>or pull request"] --> ci["ci.yml on Linux, macOS, Windows<br/>vet, tests, build and try<br/>the installer or the .exe"]
+    tag["Push a tag v*"] --> rel["release.yml<br/>tests"] --> build["build.sh<br/>macOS, Linux, Windows,<br/>arm64 and amd64"] --> gh["GitHub release<br/>6 programs and checksums.txt"]
     gh --> install["install.sh<br/>compares the checksum,<br/>then ~/.local/bin/edl"]
 ```
 
@@ -325,6 +326,7 @@ behave like real ones:
 | `web_test.go` | `webServer`: limits on connections, no parts, no size, redirects | Number of connections, versions, file names, checksums |
 | `page_test.go` | The real page, with a test in place of the browser | The API, its protection, stopping and continuing |
 | `link_test.go` | None | Reading links |
+| `system_windows_test.go` | None | File names and files with gaps on Windows |
 
 ## Where to make a change
 

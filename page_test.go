@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -289,7 +290,7 @@ func TestPageSaysWhyItFailed(t *testing.T) {
 	p := newTestPage(t, request{})
 	p.start(request{Link: s.link(), Output: dir})
 	v := p.waitFor("failed", is("failed"))
-	if !strings.Contains(v.Problem, "already exists") || !strings.HasPrefix(v.Problem, "/") {
+	if !strings.Contains(v.Problem, "already exists") || !strings.HasPrefix(v.Problem, dir) {
 		t.Errorf("problem: %q", v.Problem)
 	}
 	p.start(request{Link: s.link(), Output: dir, Force: true})
@@ -297,20 +298,22 @@ func TestPageSaysWhyItFailed(t *testing.T) {
 }
 
 func TestHomeInThePath(t *testing.T) {
-	t.Setenv("HOME", "/home/me")
+	home := filepath.Join(t.TempDir(), "me")
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home) // Windows
 	for typed, want := range map[string]string{
-		"~": "/home/me", "~/": "/home/me/", "~/a/b.bin": "/home/me/a/b.bin", "~/new/": "/home/me/new/",
+		"~": home, "~/": home + "/", "~/a/b.bin": home + "/a/b.bin", "~/new/": home + "/new/",
 		"~other/x": "~other/x", "/tmp/~/x": "/tmp/~/x", "": "", "x": "x",
 	} {
 		if got := withHome(typed); got != want {
 			t.Errorf("%q became %q, want %q", typed, got, want)
 		}
 	}
-	if got := tilde("/home/me/Downloads"); got != "~/Downloads" {
+	if got := tilde(filepath.Join(home, "Downloads")); got != filepath.Join("~", "Downloads") {
 		t.Errorf("got %q", got)
 	}
-	if got := tilde("/home/mel/Downloads"); got != "/home/mel/Downloads" {
-		t.Errorf("got %q", got)
+	if other := filepath.Join(home+"l", "Downloads"); tilde(other) != other {
+		t.Errorf("got %q", tilde(other))
 	}
 }
 
@@ -355,7 +358,7 @@ func TestUIOption(t *testing.T) {
 	for _, path := range []string{file, filepath.Dir(file)} {
 		if info, err := os.Stat(path); err != nil {
 			t.Error(err)
-		} else if info.Mode().Perm()&0o077 != 0 {
+		} else if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
 			t.Errorf("%s can be read by others: %v", path, info.Mode())
 		}
 	}

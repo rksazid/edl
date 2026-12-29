@@ -158,11 +158,12 @@ func run(ctx context.Context, args []string, in *os.File, out *os.File) int {
 	if len(links) == 1 {
 		r.Link = links[0]
 	}
-	if inBrowser {
+	// Without the page, the window would close before anybody can read it.
+	if inBrowser || len(args) == 0 && doubleClicked() {
 		return servePage(ctx, r, out)
 	}
 
-	scr := &screen{out: out, fancy: isTerminal(out)}
+	scr := &screen{out: out, fancy: isTerminal(out) && canRedraw(out)}
 	lines := &lineReader{src: in}
 	if r.Link == "" {
 		done := scr.ask("Paste the download link: ")
@@ -213,7 +214,7 @@ func destination(output, name string) (string, error) {
 		output = usualFolder()
 	}
 	info, err := os.Stat(output)
-	if (err == nil && info.IsDir()) || strings.HasSuffix(output, "/") {
+	if (err == nil && info.IsDir()) || os.IsPathSeparator(output[len(output)-1]) {
 		output = filepath.Join(output, name)
 	}
 	if err := os.MkdirAll(filepath.Dir(output), 0o755); err != nil {

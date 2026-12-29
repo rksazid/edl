@@ -18,7 +18,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -76,10 +75,11 @@ func (j *job) run(ctx context.Context) error {
 		return err
 	}
 	defer part.Close()
-	if err := syscall.Flock(int(part.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if !lockFile(part) {
 		return errors.New("another edl is already downloading this file")
 	}
 
+	allowGaps(part)
 	e.pieces = j.loadPieces(remote, part)
 	if e.pieces == nil {
 		e.pieces = evenPieces(remote.Size, j.opt)
@@ -118,7 +118,7 @@ func (j *job) run(ctx context.Context) error {
 		// link may have been the wrong one, and resuming compares again.
 		if !remote.ranges {
 			os.Remove(j.statePath())
-			os.Remove(j.partPath())
+			removeOpen(part)
 		} else if saveErr := j.saveState(e, part, remote); saveErr != nil {
 			j.screen.say("Could not save progress: %v", saveErr)
 		}
@@ -136,7 +136,7 @@ func (j *job) run(ctx context.Context) error {
 	if err := part.Sync(); err != nil {
 		return err
 	}
-	if err := os.Rename(j.partPath(), j.dest); err != nil {
+	if err := renameOpen(part, j.dest); err != nil {
 		return err
 	}
 	os.Remove(j.statePath())
@@ -390,12 +390,4 @@ func (e *engine) fetchWhole(ctx context.Context, out *os.File) (gen int, err err
 			return gen, readError(ctx, readErr)
 		}
 	}
-}
-
-func freeSpace(dir string) (int64, bool) {
-	var st syscall.Statfs_t
-	if syscall.Statfs(dir, &st) != nil {
-		return 0, false
-	}
-	return int64(uint64(st.Bavail) * uint64(st.Bsize)), true
 }
