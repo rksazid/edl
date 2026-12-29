@@ -101,8 +101,10 @@ when the server gives one, your `--sha256` checksum, and the S3 checksum when
 there is one. For PostgreSQL `.dump` files it also checks that `pg_restore` can
 read them, if it is installed.
 
-It never writes the link to disk or shows it in errors, because a signed link
-gives access to the file.
+A signed link gives access to the file, so `edl` never shows it in errors or
+writes its signature to disk. The saved progress of an unfinished download has
+the address without the part after `?`. Some sites put a token in that address,
+so only you can read the saved progress.
 
 ## Uninstall
 
