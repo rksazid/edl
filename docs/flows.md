@@ -214,8 +214,9 @@ sequenceDiagram
   again.
 - If the server refuses the new link too, before it ever worked, `edl` stops
   asking. The person probably has no access to the file.
-- If nobody gives a new link, open connections still finish. If that completes
-  the file, the download succeeds.
+- If nobody gives a new link, that answer counts for every connection that is
+  waiting, so the person is asked once. Open connections still finish. If that
+  completes the file, the download succeeds.
 - The terminal asks only when a person can answer. In a script, `edl` does not
   wait for a link.
 

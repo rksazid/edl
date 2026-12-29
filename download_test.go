@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -284,6 +285,29 @@ func TestNoNewLinkStillFinishesOpenConnections(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertDownloaded(t, j, s.data)
+}
+
+func TestAsksForANewLinkOnce(t *testing.T) {
+	t.Parallel()
+	s := newFakeS3(t, 8<<20)
+	s.limit = 3 // the probe and two of the 8 pieces, so 6 connections are refused
+	s.rate = func(int) int { return 2 << 20 }
+	var asked atomic.Int32
+	j, _ := testJob(t, s.newLink(time.Minute), t.TempDir(), renewFunc(func(context.Context) (string, error) {
+		asked.Add(1)
+		time.Sleep(200 * time.Millisecond) // the person reads the question, and presses Enter
+		return "", errNoNewLink
+	}))
+	if err := j.run(testContext(t)); !errors.Is(err, errNoNewLink) {
+		t.Fatalf("got %v, want errNoNewLink", err)
+	}
+	if n := asked.Load(); n != 1 {
+		t.Errorf("asked %d times, want once", n)
+	}
+	// A link that is needed later is worth another question.
+	if err := j.link.replace(testContext(t), 0); !errors.Is(err, errNoNewLink) || asked.Load() != 2 {
+		t.Errorf("got %v after %d questions, want a second question", err, asked.Load())
+	}
 }
 
 func TestSplitOnlyTakesEffectWhenAccepted(t *testing.T) {
