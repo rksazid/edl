@@ -165,7 +165,7 @@ async function watch() {
 function draw(d) {
   const running = d.state === 'running';
   const done = d.state === 'done';
-  const cut = d.dest.lastIndexOf('/');
+  const cut = Math.max(d.dest.lastIndexOf('/'), d.dest.lastIndexOf('\\'));
   const name = d.dest.slice(cut + 1);
   const percent = d.size > 0 ? Math.floor((d.received / d.size) * 100) : -1;
 

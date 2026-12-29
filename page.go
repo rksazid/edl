@@ -17,7 +17,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -110,26 +109,11 @@ func signpost(address string) (file string, remove func(), err error) {
 }
 
 // openBrowser is a variable so that tests do not open one.
-var openBrowser = func(file string) error {
-	return launch(opener(), file)
-}
+var openBrowser = func(file string) error { return launch(openCommand(file)) }
 
-func showInFolder(path string) error {
-	if runtime.GOOS == "darwin" {
-		return launch("open", "-R", path)
-	}
-	return launch(opener(), filepath.Dir(path))
-}
+func showInFolder(path string) error { return launch(showCommand(path)) }
 
-func opener() string {
-	if runtime.GOOS == "darwin" {
-		return "open"
-	}
-	return "xdg-open"
-}
-
-func launch(name string, args ...string) error {
-	cmd := exec.Command(name, args...)
+func launch(cmd *exec.Cmd) error {
 	if err := cmd.Start(); err != nil {
 		return err
 	}
@@ -414,7 +398,7 @@ func withHome(path string) string {
 	if path == "~" {
 		return home
 	}
-	if strings.HasPrefix(path, "~/") {
+	if len(path) > 1 && path[0] == '~' && os.IsPathSeparator(path[1]) {
 		return home + path[1:] // as typed: a / at the end means a folder
 	}
 	return path
@@ -427,8 +411,8 @@ func tilde(path string) string {
 		return path
 	}
 	if home, err := os.UserHomeDir(); err == nil {
-		if rest, ok := strings.CutPrefix(path, home+"/"); ok {
-			return "~/" + rest
+		if rest, ok := strings.CutPrefix(path, home+string(filepath.Separator)); ok {
+			return "~" + string(filepath.Separator) + rest
 		}
 	}
 	return path

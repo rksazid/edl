@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -454,6 +455,26 @@ func TestExistingFile(t *testing.T) {
 	assertDownloaded(t, j, s.data)
 }
 
+func TestOneEdlForEachFile(t *testing.T) {
+	s := newFakeS3(t, 1<<20)
+	j, _ := testJob(t, s.newLink(time.Minute), t.TempDir())
+	other, err := os.Create(j.partPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !lockFile(other) {
+		t.Fatal("could not lock the file")
+	}
+	if err := j.run(testContext(t)); err == nil || !strings.Contains(err.Error(), "another edl") {
+		t.Errorf("got %v while another edl has the file", err)
+	}
+	other.Close()
+	if err := j.run(testContext(t)); err != nil {
+		t.Fatal(err)
+	}
+	assertDownloaded(t, j, s.data)
+}
+
 func TestReplaceRejectsALinkForAnotherFile(t *testing.T) {
 	s := newFakeS3(t, 1000)
 	j, log := testJob(t, s.newLink(-time.Second), t.TempDir(), renewFunc(func(context.Context) (string, error) {
@@ -485,17 +506,24 @@ if [ "$1" = auth:whoami ]; then exit 0; fi
 echo "$@" > "` + dir + `/args"
 printf 'Running...\r\nURL: https://b.s3.amazonaws.com/my-app/x.dump?sig=1\r\nExpires in: 1 minute\r\n'
 `
-	if err := os.WriteFile(filepath.Join(dir, "heroku"), []byte(script), 0o755); err != nil {
+	name := "heroku"
+	if runtime.GOOS == "windows" {
+		name = "heroku.cmd"
+		script = "@echo off\r\nif \"%~1\"==\"auth:whoami\" exit /b 0\r\n" +
+			"echo %*> \"" + dir + "\\args\"\r\n" +
+			"echo Running...\r\necho URL: https://b.s3.amazonaws.com/my-app/x.dump?sig=1\r\necho Expires in: 1 minute\r\n"
+	}
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	h := herokuRenewer{app: "my-app", key: "my-app/x.dump", say: func(string, ...any) {}}
 	got, err := h.renew(testContext(t))
 	if err != nil || got != "https://b.s3.amazonaws.com/my-app/x.dump?sig=1" {
 		t.Fatalf("got %q, %v", got, err)
 	}
 	args, _ := os.ReadFile(filepath.Join(dir, "args"))
-	if want := "run --exit-code BACKUP_FILE_PATH=my-app/x.dump bundle exec rake db_backups:download_url --app my-app\n"; string(args) != want {
+	if want := "run --exit-code BACKUP_FILE_PATH=my-app/x.dump bundle exec rake db_backups:download_url --app my-app"; strings.TrimSpace(string(args)) != want {
 		t.Errorf("ran %q", args)
 	}
 	h.key = "my-app/x;reboot.dump"

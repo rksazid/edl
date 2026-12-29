@@ -1,6 +1,7 @@
 # easy-downloader
 
-`edl` downloads files fast from any `http` or `https` link, on macOS and Linux.
+`edl` downloads files fast from any `http` or `https` link, on macOS, Linux
+and Windows.
 
 A normal download uses one connection, and starts over or gives up when
 something goes wrong. `edl` uses many connections, moves idle ones to the
@@ -9,12 +10,30 @@ link expires.
 
 ## Install or update
 
+### macOS and Linux
+
 ```sh
 curl -fsSL https://raw.githubusercontent.com/rksazid/edl/main/install.sh | sh
 ```
 
 This puts one file in `~/.local/bin`, without `sudo`. If that folder is not on
 your `PATH`, the installer prints the line to add.
+
+### Windows
+
+Download
+[edl-windows-amd64.exe](https://github.com/rksazid/edl/releases/latest/download/edl-windows-amd64.exe)
+and double-click it. It opens `edl` as a page in your browser. Keep the black
+window open while you use it. Computers with an ARM processor can use
+[edl-windows-arm64.exe](https://github.com/rksazid/edl/releases/latest/download/edl-windows-arm64.exe).
+
+The file is not signed, so Windows may warn about it the first time. To start it
+anyway, choose "More info" and then "Run anyway".
+
+To use it on the command line, rename it to `edl.exe`, put it in a folder that is
+on your `PATH`, and run `edl` as described below. To update, download it again.
+
+### Older versions
 
 This tool used to be called `bdl`. To remove the old one, run
 `rm ~/.local/bin/bdl`. `edl` starts its unfinished downloads over.
@@ -35,7 +54,8 @@ edl "https://..."
 ```
 
 The file goes to `~/Downloads`, or the current folder if you have none. Only you
-can read it, until you change its permissions.
+can read it, until you change its permissions. On Windows, the folder decides who
+can read it.
 
 If you prefer a window to a command line:
 
@@ -112,6 +132,8 @@ so only you can read the saved progress.
 rm ~/.local/bin/edl
 ```
 
+On Windows, delete the `.exe` file.
+
 ## Development
 
 Go, standard library only. The page for `edl --ui` is in `page/`, as plain HTML,
@@ -123,7 +145,7 @@ CSS and JavaScript, and is built into the program.
 
 ```sh
 go test -race ./...
-./build.sh dev      # builds all four targets into dist/
+./build.sh dev      # builds all six targets into dist/
 ```
 
 To release, push a tag such as `v0.2.0`. GitHub Actions tests, builds and
