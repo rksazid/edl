@@ -229,6 +229,29 @@ func TestExpiredLinkIsRenewedAndSpeedReturns(t *testing.T) {
 	}
 }
 
+// A worker that wants a new link must name the one that expired. If it named a
+// link that arrived in the meantime, that one would count as refused.
+func TestNewLinkIsNotTakenForTheExpiredOne(t *testing.T) {
+	for range 20000 {
+		src := &linkSource{rejected: true}
+		e := newEngine(options{connections: 2, minPiece: 1}, src, nil)
+		e.pieces = []*piece{{end: 100, active: true}}
+		e.open, e.speed = 1, 1
+		replaced := make(chan struct{})
+		go func() {
+			defer close(replaced)
+			src.mu.Lock()
+			defer src.mu.Unlock()
+			src.gen, src.rejected = 1, false
+		}()
+		p, gen := e.next(context.Background())
+		<-replaced
+		if p == nil && gen != 0 {
+			t.Fatalf("asked to replace link %d, which had not expired", gen)
+		}
+	}
+}
+
 func TestLinkThatExpiredBeforeTheStart(t *testing.T) {
 	t.Parallel()
 	s := newFakeS3(t, 1<<20)
