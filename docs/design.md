@@ -1,5 +1,8 @@
 # Design of easy-downloader (`edl`)
 
+This document gives the reasons. [architecture.md](architecture.md) describes the
+parts, and [flows.md](flows.md) shows each step in diagrams.
+
 **Why:** one connection is slow when the server is far away or limits each
 connection, and a long download rarely survives a bad network. Signed links make
 it worse: S3 accepts a request only while the link is valid, often 60 seconds,

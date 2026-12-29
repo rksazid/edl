@@ -137,6 +137,8 @@ type linkSource struct {
 	targetExpires time.Time
 
 	renewing sync.Mutex // held while a new link is being fetched
+	failures int        // counts the times that nobody gave a new link
+	failed   error      // why, the last time
 }
 
 func (s *linkSource) current() (fileLink, int) {
@@ -210,8 +212,12 @@ func (s *linkSource) past(expiry time.Time) bool {
 }
 
 // replace gets a new link unless another connection already replaced
-// generation gen. Only one replacement runs at a time.
-func (s *linkSource) replace(ctx context.Context, gen int) error {
+// generation gen. Only one replacement runs at a time, and when it fails, that
+// is the answer for everyone who was waiting for it.
+func (s *linkSource) replace(ctx context.Context, gen int) (err error) {
+	s.mu.Lock()
+	failures := s.failures
+	s.mu.Unlock()
 	s.renewing.Lock()
 	defer s.renewing.Unlock()
 
@@ -220,6 +226,17 @@ func (s *linkSource) replace(ctx context.Context, gen int) error {
 		s.mu.Unlock()
 		return nil
 	}
+	if s.failures != failures {
+		defer s.mu.Unlock()
+		return s.failed
+	}
+	defer func() {
+		if err != nil {
+			s.mu.Lock()
+			s.failures, s.failed = s.failures+1, err
+			s.mu.Unlock()
+		}
+	}()
 	s.rejected = true
 	refusedWhileFresh := s.gen > 0 && !s.worked && !s.past(s.link.expiresAt)
 	old := s.link

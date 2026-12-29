@@ -394,6 +394,7 @@ func (e *engine) worker(ctx context.Context, stop func(), out *os.File) {
 		// A split that did not happen costs nothing: the first connection
 		// still has the whole piece.
 		planned := p.from != nil
+		stopping := e.linkGone != nil
 		if planned {
 			p.from.claimed = false
 		}
@@ -419,7 +420,7 @@ func (e *engine) worker(ctx context.Context, stop func(), out *os.File) {
 		e.mu.Unlock()
 		e.wake.Broadcast()
 
-		if errors.Is(err, errRefused) && !planned && ctx.Err() == nil {
+		if errors.Is(err, errRefused) && !planned && !stopping && ctx.Err() == nil {
 			if err := e.link.replace(ctx, gen); err != nil && ctx.Err() == nil {
 				e.mu.Lock()
 				e.linkGone = err
@@ -517,12 +518,14 @@ func (e *engine) next(ctx context.Context) (*piece, int) {
 			}
 		}
 		if slowest := e.slowest(); slowest != nil && time.Now().After(e.nextSplit) {
+			// Read before the check: another worker may replace the link in
+			// between, and the new one must not be taken for the expired one.
+			_, gen := e.link.current()
 			if !e.link.expired() {
 				e.open++
 				return e.split(slowest), -1
 			}
 			if !e.noSpeedup && e.speed > 0 && e.leftLocked() > int64(e.speed*e.opt.worthALink.Seconds()) {
-				_, gen := e.link.current()
 				return nil, gen
 			}
 		}
